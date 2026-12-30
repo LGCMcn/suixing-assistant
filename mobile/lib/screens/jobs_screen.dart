@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SmartDashesType, SmartQuotesType;
 
 import '../bridge.dart';
 
@@ -46,7 +45,9 @@ String _text(dynamic value) => value is String ? value : '';
 String _time(dynamic seconds) {
   if (seconds is! int || seconds <= 0 || seconds > 8640000000000) return '—';
   return DateTime.fromMillisecondsSinceEpoch(seconds * 1000)
-      .toString().split('.').first;
+      .toString()
+      .split('.')
+      .first;
 }
 
 String _money(dynamic fen) => fen is int && fen >= 0
@@ -56,8 +57,10 @@ String _money(dynamic fen) => fen is int && fen >= 0
 String _label(Json profile) {
   final label = _text(profile['Label']);
   final region = _text(profile['Region']);
-  return [label.isEmpty ? profile['ID'] : label, if (region.isNotEmpty) region]
-      .join(' · ');
+  return [
+    label.isEmpty ? profile['ID'] : label,
+    if (region.isNotEmpty) region,
+  ].join(' · ');
 }
 
 String _message(Object error) =>
@@ -107,8 +110,11 @@ class _JobsBodyState extends State<_JobsBody> {
 
   void _schedule() {
     _poll?.cancel();
-    if (_items.any((item) => _cancelable.contains(item['Status']) ||
-        item['Status'] == 'reclaiming')) {
+    if (_items.any(
+      (item) =>
+          _cancelable.contains(item['Status']) ||
+          item['Status'] == 'reclaiming',
+    )) {
       _poll = Timer(const Duration(seconds: 6), _load);
     }
   }
@@ -164,10 +170,22 @@ class _JobsBodyState extends State<_JobsBody> {
     final used = _config['UsedFen'];
     final minutes = _config['Minutes'];
     final price = double.tryParse(_text(_config['MaxPrice']));
-    if (reserve is! int || reserve <= 0 || daily is! int || daily <= 0 ||
-        used is! int || used < 0 || minutes is! int || minutes <= 0 ||
-        price == null || !price.isFinite || price <= 0 ||
-        ['Zone', 'InstanceType', 'ImageID'].any((k) => _text(_config[k]).trim().isEmpty)) {
+    if (reserve is! int ||
+        reserve <= 0 ||
+        daily is! int ||
+        daily <= 0 ||
+        used is! int ||
+        used < 0 ||
+        minutes is! int ||
+        minutes <= 0 ||
+        price == null ||
+        !price.isFinite ||
+        price <= 0 ||
+        [
+          'Zone',
+          'InstanceType',
+          'ImageID',
+        ].any((k) => _text(_config[k]).trim().isEmpty)) {
       return '运行配置或预算不完整，禁止启动。';
     }
     if (reserve > daily - used) return '今日剩余额度不足，无法启动。';
@@ -178,21 +196,29 @@ class _JobsBodyState extends State<_JobsBody> {
   Future<bool> _confirm(String title, String details, String action) async {
     FocusScope.of(context).unfocus();
     return await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialog) => AlertDialog(
-        scrollable: true,
-        title: Text(title),
-        content: Text(details),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('返回')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(action)),
-        ],
-      ),
-    ) == true;
+          context: context,
+          barrierDismissible: false,
+          builder: (dialog) => AlertDialog(
+            scrollable: true,
+            title: Text(title),
+            content: Text(details),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('返回'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(action),
+              ),
+            ],
+          ),
+        ) ==
+        true;
   }
 
-  String get _terms => '${_config['Zone']} · ${_config['InstanceType']}\n'
+  String get _terms =>
+      '${_config['Zone']} · ${_config['InstanceType']}\n'
       '镜像 ${_config['ImageID']}\n'
       '竞价上限 ¥${_config['MaxPrice']}/小时 · 运行 ${_config['Minutes']} 分钟';
 
@@ -200,8 +226,13 @@ class _JobsBodyState extends State<_JobsBody> {
     final id = _selected;
     final profile = _profiles[id];
     final command = _command.text;
-    if (_busy || _blocked != null || id == null || profile == null ||
-        command.trim().isEmpty || utf8.encode(command).length > 4096) return;
+    if (_busy ||
+        _blocked != null ||
+        id == null ||
+        profile == null ||
+        command.trim().isEmpty ||
+        utf8.encode(command).length > 4096)
+      return;
     _poll?.cancel();
     setState(() => _sending = true);
     var reload = false;
@@ -209,32 +240,51 @@ class _JobsBodyState extends State<_JobsBody> {
       final confirmed = await _confirm(
         '确认付费运行？',
         '腾讯云 CVM · ${_label(profile)}\n$_terms\n'
-        '本次预留 ${_money(_config['ReserveFen'])}，今日已用 ${_money(_config['UsedFen'])}'
-        ' / ${_money(_config['DailyFen'])}。\n'
-        '预算仅为本地估算，实际费用以云端账单为准。取消任务仍可能计费。\n\n'
-        '将执行以下命令\n$command',
+            '本次预留 ${_money(_config['ReserveFen'])}，今日已用 ${_money(_config['UsedFen'])}'
+            ' / ${_money(_config['DailyFen'])}。\n'
+            '预算仅为本地估算，实际费用以云端账单为准。取消任务仍可能计费。\n\n'
+            '将执行以下命令\n$command',
         '确认付费并启动',
       );
       if (!mounted || !confirmed) return;
       // Recheck terms after the dialog, without ever silently accepting a change.
       reload = true;
+      await _bridge.refresh();
+      if (!mounted) return;
       final fresh = await _bridge.api('jobs/config', {});
       if (!mounted) return;
       final current = _profiles[id];
-      if (fresh is! Json || current == null || _label(current) != _label(profile) ||
-          _blocked != null || const [
-            'Enabled', 'Admin', 'Zone', 'InstanceType', 'ImageID', 'MaxPrice',
-            'Minutes', 'ReserveFen', 'DailyFen', 'UsedFen',
+      if (fresh is! Json ||
+          current == null ||
+          current['Region'] != profile['Region'] ||
+          current['Label'] != profile['Label'] ||
+          _blocked != null ||
+          const [
+            'Enabled',
+            'Admin',
+            'Zone',
+            'InstanceType',
+            'ImageID',
+            'MaxPrice',
+            'Minutes',
+            'ReserveFen',
+            'DailyFen',
+            'UsedFen',
           ].any((key) => fresh[key] != _config[key])) {
         _bridge.notify('配置、连接或预算已变化，请重新确认。');
         return;
       }
       final pending = _pending;
-      final requestId = pending != null && pending.profile == id && pending.command == command
-          ? pending.id : _bridge.newRequestId();
+      final requestId =
+          pending != null && pending.profile == id && pending.command == command
+          ? pending.id
+          : _bridge.newRequestId();
       _pending = (profile: id, command: command, id: requestId);
       final response = await _bridge.api('jobs/start', {
-        'ProfileID': id, 'Command': command, 'RequestID': requestId, 'Confirm': true,
+        'ProfileID': id,
+        'Command': command,
+        'RequestID': requestId,
+        'Confirm': true,
       });
       if (!mounted) return;
       if (response is! Json || _text(response['ID']).isEmpty) {
@@ -260,7 +310,11 @@ class _JobsBodyState extends State<_JobsBody> {
   Future<void> _manage(Json item) async {
     final retry = item['Status'] == 'attention';
     final id = _text(item['ID']);
-    if (_busy || !_allowed || id.isEmpty || (!retry && !_cancelable.contains(item['Status']))) return;
+    if (_busy ||
+        !_allowed ||
+        id.isEmpty ||
+        (!retry && !_cancelable.contains(item['Status'])))
+      return;
     _poll?.cancel();
     setState(() => _sending = true);
     try {
@@ -270,9 +324,12 @@ class _JobsBodyState extends State<_JobsBody> {
         retry ? '确认回收' : '确认取消',
       );
       if (!mounted || !ok || !_allowed) return;
-      final result = await _bridge.api(retry ? 'jobs/retry' : 'jobs/cancel', {'ID': id});
+      final result = await _bridge.api(retry ? 'jobs/retry' : 'jobs/cancel', {
+        'ID': id,
+      });
       if (!mounted) return;
-      if (!retry && (result is! Json || result['ok'] != true)) throw const FormatException();
+      if (!retry && (result is! Json || result['ok'] != true))
+        throw const FormatException();
       _bridge.notify('请求已提交，请核对回收状态。');
     } catch (error) {
       if (mounted) _bridge.notify(_message(error));
@@ -301,8 +358,10 @@ class _JobsBodyState extends State<_JobsBody> {
           children: [
             Text('今日预算 · 本地估算', style: theme.textTheme.titleSmall),
             const SizedBox(height: 6),
-            Text('已用 ${_money(used)} / ${_money(daily)}',
-                style: theme.textTheme.titleLarge),
+            Text(
+              '已用 ${_money(used)} / ${_money(daily)}',
+              style: theme.textTheme.titleLarge,
+            ),
             if (hasBudget) ...[
               const SizedBox(height: 12),
               LinearProgressIndicator(
@@ -312,10 +371,7 @@ class _JobsBodyState extends State<_JobsBody> {
             ],
             const SizedBox(height: 10),
             Text('每次预留 ${_money(reserve)} · 以腾讯云账单为准'),
-            if (_allowed) ...[
-              const Divider(height: 24),
-              Text(_terms),
-            ],
+            if (_allowed) ...[const Divider(height: 24), Text(_terms)],
           ],
         ),
       ),
@@ -328,14 +384,23 @@ class _JobsBodyState extends State<_JobsBody> {
     final blocked = _blocked;
     final bytes = utf8.encode(_command.text).length;
     final tooLong = bytes > 4096;
-    final canSubmit = !_busy && blocked == null && selected != null &&
-        !tooLong && _command.text.trim().isNotEmpty;
+    final canSubmit =
+        !_busy &&
+        blocked == null &&
+        selected != null &&
+        !tooLong &&
+        _command.text.trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Expanded(child: Text('云任务', style: Theme.of(context).textTheme.headlineSmall)),
+            Expanded(
+              child: Text(
+                '云任务',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+            ),
             IconButton(
               tooltip: '刷新配置与历史',
               onPressed: _busy ? null : () => _load(profiles: true),
@@ -350,8 +415,10 @@ class _JobsBodyState extends State<_JobsBody> {
         if (_error != null || blocked != null && !_loading)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(_error ?? blocked!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            child: Text(
+              _error ?? blocked!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ),
         if (_allowed) ...[
           const SizedBox(height: 16),
@@ -370,10 +437,15 @@ class _JobsBodyState extends State<_JobsBody> {
                   for (final entry in profiles.entries)
                     DropdownMenuItem(
                       value: entry.key,
-                      child: Text(_label(entry.value), overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        _label(entry.value),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                 ],
-                onChanged: _busy ? null : (id) => setState(() => _selected = id),
+                onChanged: _busy
+                    ? null
+                    : (id) => setState(() => _selected = id),
               ),
             ),
           ),
@@ -435,41 +507,63 @@ class _JobsBodyState extends State<_JobsBody> {
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 8,
               children: [
-                Text(_statuses[status] ?? '未知状态',
-                    style: TextStyle(
-                      color: retry || status == 'failed' ? colors.error : colors.primary,
-                      fontWeight: FontWeight.bold,
-                    )),
+                Text(
+                  _statuses[status] ?? '未知状态',
+                  style: TextStyle(
+                    color: retry || status == 'failed'
+                        ? colors.error
+                        : colors.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 Text('预留 ${_money(item['ReserveFen'])}'),
               ],
             ),
             const SizedBox(height: 8),
-            Text(command, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontFamily: 'monospace')),
+            Text(
+              command,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontFamily: 'monospace'),
+            ),
             const SizedBox(height: 6),
-            Text('更新于 ${_time(item['Updated'])}', style: Theme.of(context).textTheme.bodySmall),
-            if (retry) Text('实例可能仍在计费，请核对并再次回收。', style: TextStyle(color: colors.error)),
-            if (issue.isNotEmpty) SelectableText(issue, style: TextStyle(color: colors.error)),
+            Text(
+              '更新于 ${_time(item['Updated'])}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (retry)
+              Text('实例可能仍在计费，请核对并再次回收。', style: TextStyle(color: colors.error)),
+            if (issue.isNotEmpty)
+              SelectableText(issue, style: TextStyle(color: colors.error)),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               childrenPadding: const EdgeInsets.only(bottom: 10),
               expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
               title: const Text('详情与输出'),
               children: [
-                SelectableText('任务 $id\n连接 ${_text(item['ProfileID'])}\n'
-                    '实例 ${instance.isEmpty ? '—' : instance}\n创建于 ${_time(item['Created'])}'),
+                SelectableText(
+                  '任务 $id\n连接 ${_text(item['ProfileID'])}\n'
+                  '实例 ${instance.isEmpty ? '—' : instance}\n创建于 ${_time(item['Created'])}',
+                ),
                 const Divider(),
                 const Text('命令'),
-                SelectableText(command, style: const TextStyle(fontFamily: 'monospace')),
+                SelectableText(
+                  command,
+                  style: const TextStyle(fontFamily: 'monospace'),
+                ),
                 const SizedBox(height: 10),
                 const Text('输出'),
-                SelectableText(output.isEmpty ? '暂无输出' : output,
-                    style: const TextStyle(fontFamily: 'monospace')),
+                SelectableText(
+                  output.isEmpty ? '暂无输出' : output,
+                  style: const TextStyle(fontFamily: 'monospace'),
+                ),
               ],
             ),
             if (retry || _cancelable.contains(status))
               OutlinedButton(
-                onPressed: _busy || !_allowed || id.isEmpty ? null : () => _manage(item),
+                onPressed: _busy || !_allowed || id.isEmpty
+                    ? null
+                    : () => _manage(item),
                 child: Text(retry ? '再次回收' : '取消任务'),
               ),
           ],
