@@ -18,9 +18,20 @@ if [[ $DATA_DIR -ef $KEY_DIR ]]; then
     exit 1
 fi
 
-unset NATFRP_TOKEN NATFRP_TARGET
+unset NATFRP_TOKEN NATFRP_TARGET NATFRP_REMOTE NATFRP_SERVICE_WD NATFRP_FRPC_PATH NATFRP_SERVICE_LOCK NATFRP_SERVICE_SOCK
+panel_dir=/var/lib/suixing/sakura
 case ${SUI_FRP_ENABLED:-0} in
     0) ;;
+    panel)
+        if [[ ! -d $panel_dir || -L $panel_dir || ! -w $panel_dir || ! -x $panel_dir ||
+              $panel_dir -ef $DATA_DIR || $panel_dir -ef $KEY_DIR ]] ||
+           ! command -v natfrp-service >/dev/null || ! command -v frpc >/dev/null ||
+           ! command -v sakura-panel >/dev/null; then
+            echo 'Sakura WebUI needs the bundled image and a separate writable /var/lib/suixing/sakura volume.' >&2
+            exit 1
+        fi
+        sakura-panel init
+        ;;
     1)
         # Accept a single canonical HTTPS origin and exactly one tunnel.
         label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
@@ -44,10 +55,16 @@ case ${SUI_FRP_ENABLED:-0} in
             exit 1
         fi
         ;;
-    *) echo 'SUI_FRP_ENABLED must be 0 or 1.' >&2; exit 1 ;;
+    *) echo 'SUI_FRP_ENABLED must be panel, 0 or 1.' >&2; exit 1 ;;
 esac
 
 run_frp() {
+    if [[ $SUI_FRP_ENABLED == panel ]]; then
+        # The launcher owns its frpc children. It must never inherit the legacy token.
+        cd "$panel_dir"
+        export HOME="$panel_dir" NATFRP_SERVICE_WD="$panel_dir" NATFRP_FRPC_PATH=/usr/local/bin/frpc
+        exec natfrp-service --daemon </dev/null >/dev/null 2>&1
+    fi
     # Only this child reads the token. Do not put it in argv or Docker logs.
     local -a lines
     mapfile -t lines < "$token_file"
@@ -93,7 +110,7 @@ app_pid=$!
 nginx -e stderr -c /etc/nginx/nginx.conf -g 'daemon off;' &
 proxy_pid=$!
 children=("$app_pid" "$proxy_pid")
-if [[ ${SUI_FRP_ENABLED:-0} == 1 ]]; then
+if [[ ${SUI_FRP_ENABLED:-0} != 0 ]]; then
     run_frp &
     frp_pid=$!
     children+=("$frp_pid")
@@ -105,7 +122,7 @@ wait -n -p finished "${children[@]}" || status=$?
 if [[ ${finished:-} == "$app_pid" ]]; then
     echo "Go service exited unexpectedly ($status)." >&2
 elif [[ -n $frp_pid && ${finished:-} == "$frp_pid" ]]; then
-    echo "Sakura FRP exited unexpectedly ($status). Check the token and tunnel configuration." >&2
+    echo "Sakura FRP exited unexpectedly ($status). Check the selected mode and its private configuration." >&2
 else
     echo "Nginx exited unexpectedly ($status)." >&2
 fi

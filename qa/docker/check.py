@@ -43,12 +43,15 @@ class Contract(unittest.TestCase):
                      "COPY --from=build", "USER 10001:10001", "nginx -e stderr -t",
                      "HEALTHCHECK ", '"/sbin/tini"', "STOPSIGNAL SIGTERM"):
             self.assertIn(rule, image)
-        self.assertNotRegex(image, r"(?im)^EXPOSE\s|^COPY\s+\.\s")
+        self.assertNotRegex(image, r"(?im)^COPY\s+\.\s")
+        self.assertEqual(re.findall(r"(?im)^EXPOSE (.+)$", image), ["7102/tcp"])
         rules = (ROOT / ".dockerignore").read_text().splitlines()
         self.assertEqual(next(r for r in rules if r and not r.startswith("#")), "**")
         self.assertIn("!internal/**/*.go", rules)
         self.assertIn("!deploy/bundle/suixing.apk", rules)
-        for rule in ("frpc_linux_amd64", "sha256sum -c -", "suixing.apk.sha256",
+        self.assertIn("!cmd/sakura-panel/*.go", rules)
+        for rule in ("natfrp-service_linux_amd64.tar.zst", "sha256sum -c -", "suixing.apk.sha256",
+                     "natfrp-service frpc", "SUI_FRP_ENABLED=panel", "COPY --from=sakura",
                      "SUI_CVM_TRANSPORT=ssh", "SUI_FRP_ENABLED=0", "SUI_CVM_ENABLED=0"):
             self.assertIn(rule, image)
         self.assertNotIn("NATFRP_TOKEN", image)
@@ -59,7 +62,8 @@ class Contract(unittest.TestCase):
         cfg = yaml.safe_load((ROOT / "compose.yaml").read_text())
         self.assertEqual(set(cfg["services"]), {"app"})
         app = cfg["services"]["app"]
-        self.assertFalse({"networks", "network_mode", "ports", "expose", "privileged"} & app.keys())
+        self.assertFalse({"networks", "network_mode", "expose", "privileged"} & app.keys())
+        self.assertEqual(app["ports"], ["${SUI_PANEL_BIND:-127.0.0.1}:${SUI_PANEL_PORT:-7102}:7102/tcp"])
         self.assertEqual(app["user"], "10001:10001")
         self.assertIs(app["read_only"], True)
         self.assertEqual(app["cap_drop"], ["ALL"])
@@ -68,12 +72,13 @@ class Contract(unittest.TestCase):
         self.assertGreater(int(app["stop_grace_period"].removesuffix("s")), 30)
         env = app["environment"]
         self.assertEqual(env["SUI_CVM_TRANSPORT"], "${SUI_CVM_TRANSPORT:-ssh}")
-        self.assertEqual(env["SUI_FRP_ENABLED"], "${SUI_FRP_ENABLED:-0}")
+        self.assertEqual(env["SUI_FRP_ENABLED"], "${SUI_FRP_ENABLED:-panel}")
         self.assertNotIn("NATFRP_TOKEN", env)
         self.assertEqual(app["pull_policy"], "never")
         self.assertEqual(env["PORT"], "9000")
         self.assertIn("http://127.0.0.1:8080", env["PUBLIC_ORIGIN"])
-        self.assertEqual(set(cfg["volumes"]), {"data", "private"})
+        self.assertEqual(set(cfg["volumes"]), {"data", "private", "sakura"})
+        self.assertIn("sakura:/var/lib/suixing/sakura", app["volumes"])
         for key, name in (("DATA_DIR", "data"), ("KEY_DIR", "private")):
             self.assertEqual(env[key], "/var/lib/suixing/" + name)
             self.assertIn(name + ":" + env[key], app["volumes"])

@@ -16,6 +16,8 @@
 initialize.txt
 /data/
 /private/
+/sakura/
+**/sakura/config.json*
 /state/
 /secrets/
 /local/

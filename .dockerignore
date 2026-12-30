@@ -4,6 +4,7 @@
 !go.sum
 !*.go
 !internal/**/*.go
+!cmd/sakura-panel/*.go
 !web/*.html
 !web/*.css
 !web/*.js

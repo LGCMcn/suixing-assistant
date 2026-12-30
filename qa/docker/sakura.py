@@ -16,7 +16,7 @@ class Sakura(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = self.root = Path(temp.name)
-        for name in ("data", "private", "bin"):
+        for name in ("data", "private", "bin", "sakura"):
             (root / name).mkdir(mode=0o700)
         self.secret = secrets.token_hex(24)
         self.token = root / "sakura_token"
@@ -25,7 +25,7 @@ class Sakura(unittest.TestCase):
         self.env = dict(PATH=f"{root}/bin:/usr/bin:/bin", PUBLIC_ORIGIN="https://test.invalid:8443",
                         SUI_FRP_TUNNEL_ID="123", SUI_FRP_ENABLED="1", SUI_CVM_ENABLED="0",
                         DATA_DIR=str(root/"data"), KEY_DIR=str(root/"private"), PORT="9000")
-        for name in ("assistant", "nginx", "frpc"):
+        for name in ("assistant", "nginx", "frpc", "sakura-panel", "natfrp-service"):
             fake = root / "bin" / name
             fake.write_text("""#!/bin/bash
 set -eu
@@ -36,6 +36,18 @@ if [[ $name == frpc ]]; then
     echo "$NATFRP_TOKEN" >&2
 else
     [[ -z ${NATFRP_TOKEN+x} && -z ${NATFRP_TARGET+x} ]]
+    [[ -z ${NATFRP_REMOTE+x} && -z ${NATFRP_SERVICE_SOCK+x} && -z ${NATFRP_SERVICE_LOCK+x} ]]
+    if [[ $name == sakura-panel ]]; then
+        [[ $* == init ]]
+        touch "$KEY_DIR/../sakura/initialized"
+        exit 0
+    elif [[ $name == natfrp-service ]]; then
+        [[ $* == --daemon && $PWD == "$NATFRP_SERVICE_WD" && $HOME == "$PWD" ]]
+        [[ $NATFRP_FRPC_PATH == /usr/local/bin/frpc && -f initialized ]]
+        echo 'launcher-private-output' >&2
+    else
+        [[ -z ${NATFRP_SERVICE_WD+x} && -z ${NATFRP_FRPC_PATH+x} ]]
+    fi
     if [[ $* == *' -t '* ]]; then exit 0; fi
 fi
 exec python3 -c '
@@ -69,6 +81,7 @@ signal.pause()' "$name"
         log, _ = proc.communicate(timeout=5)
         self.assertEqual(proc.returncode == 0, ok)
         self.assertFalse(self.secret.encode() in log)
+        self.assertNotIn(b"launcher-private-output", log)
 
     def ready(self, proc, *names):
         for _ in range(150):
@@ -118,6 +131,31 @@ signal.pause()' "$name"
         proc = self.start()
         self.ready(proc, "nginx", "assistant", "frpc")
         os.kill(int((self.root/"data/frpc").read_text()), signal.SIGTERM)
+        self.expect(proc, False)
+
+    def test_panel_needs_no_token_or_tunnel(self):
+        self.token.unlink()
+        self.env.pop("SUI_FRP_TUNNEL_ID")
+        proc = self.start(SUI_FRP_ENABLED="panel", PUBLIC_ORIGIN="http://127.0.0.1:8080",
+                          NATFRP_TOKEN=self.secret, NATFRP_REMOTE=self.secret, NATFRP_TARGET="all",
+                          NATFRP_SERVICE_WD="/tmp", NATFRP_SERVICE_LOCK="/tmp/lock",
+                          NATFRP_SERVICE_SOCK="/tmp/sock", NATFRP_FRPC_PATH="/tmp/frpc")
+        self.ready(proc, "nginx", "assistant", "natfrp-service")
+        self.assertFalse((self.root/"data/frpc").exists())
+        proc.terminate()
+        self.expect(proc, True)
+
+    def test_panel_requires_own_directory(self):
+        (self.root/"sakura").rmdir()
+        self.expect(self.start(SUI_FRP_ENABLED="panel"), False)
+        (self.root/"sakura").symlink_to(self.root/"private")
+        self.expect(self.start(SUI_FRP_ENABLED="panel"), False)
+        self.assertFalse(any((self.root/"data").iterdir()))
+
+    def test_panel_exit_stops_service(self):
+        proc = self.start(SUI_FRP_ENABLED="panel")
+        self.ready(proc, "nginx", "assistant", "natfrp-service")
+        os.kill(int((self.root/"data/natfrp-service").read_text()), signal.SIGTERM)
         self.expect(proc, False)
 
 

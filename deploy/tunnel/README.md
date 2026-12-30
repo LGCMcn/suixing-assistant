@@ -1,6 +1,6 @@
 # 随行助手的 Tailscale 私网入口
 
-在仓库根目录组合 06 的 `compose.yaml` 与 [覆盖文件](../compose.tunnel.yaml)。要求 Linux 容器、支持长格式 `depends_on.restart` 和 `config --format json` 的 Docker Compose v2（2.17+）、Python 3。先完成下文的访问策略。所有在线操作均留给获授权的部署人员。
+在仓库根目录组合 `compose.yaml` 与 [覆盖文件](../compose.tunnel.yaml)。使用 Linux 容器、支持 `!reset` 的 Docker Compose v2 以及 Python 3。覆盖文件会关闭樱花启动器并取消 7102 端口映射。先完成下文的访问策略。
 
 ```text
 已授权的私网客户端

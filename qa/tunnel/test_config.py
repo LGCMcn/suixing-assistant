@@ -19,7 +19,10 @@ BASE = """\
 services:
   app:
     image: example.invalid/suixing:fixture
+    ports:
+      - "127.0.0.1:7102:7102/tcp"
     environment:
+      SUI_FRP_ENABLED: panel
       DATA_DIR: /var/lib/suixing/data
       KEY_DIR: /var/lib/suixing/private
       PORT: "9000"
@@ -34,7 +37,7 @@ volumes:
 
 
 def merge_maps(base, overlay):
-    # Only mapping additions and a scalar replacement occur in this fixture.
+    # This fixture only models map and scalar changes after the port reset.
     # Docker Compose itself is the authority for all Compose-specific rules.
     result = copy.deepcopy(base)
     for key, value in overlay.items():
@@ -58,11 +61,21 @@ class TunnelTest(unittest.TestCase):
 
     def simulate(self):
         base = yaml.safe_load((self.root / "compose.yaml").read_text(encoding="utf-8"))
-        overlay = yaml.safe_load((self.root / OVERLAY).read_text(encoding="utf-8"))
+
+        class OverlayLoader(yaml.SafeLoader):
+            pass
+
+        OverlayLoader.add_constructor("!reset", lambda loader, node: loader.construct_sequence(node))
+        source = (self.root / OVERLAY).read_text(encoding="utf-8")
+        self.assertIn("ports: !reset []", source)
+        overlay = yaml.load(source, Loader=OverlayLoader)
         self.assertEqual(set(overlay["services"]), {"app", "edge"})
         app = overlay["services"]["app"]
-        self.assertEqual(set(app), {"network_mode", "environment", "depends_on"})
-        self.assertEqual(set(app["environment"]), {"PUBLIC_ORIGIN"})
+        self.assertEqual(set(app), {"network_mode", "environment", "depends_on", "ports"})
+        self.assertEqual(app.pop("ports"), [])
+        del base["services"]["app"]["ports"]
+        self.assertEqual(set(app["environment"]), {"PUBLIC_ORIGIN", "SUI_FRP_ENABLED"})
+        self.assertEqual(app["environment"]["SUI_FRP_ENABLED"], "0")
         for service in overlay["services"].values():
             env = service["environment"]
             self.assertRegex(env["PUBLIC_ORIGIN"], r"^\$\{PUBLIC_ORIGIN:\?[^}]+\}$")
@@ -76,6 +89,7 @@ class TunnelTest(unittest.TestCase):
         check(model, self.root)
         app = model["services"]["app"]
         self.assertEqual(app["environment"]["PUBLIC_ORIGIN"], ORIGIN)
+        self.assertEqual(app["environment"]["SUI_FRP_ENABLED"], "0")
         self.assertEqual({v["source"] for v in app["volumes"]}, {"app_data", "app_private"})
         self.assertEqual(app["image"], "example.invalid/suixing:fixture")
 
@@ -98,6 +112,7 @@ class TunnelTest(unittest.TestCase):
     def test_unsafe_combinations(self):
         changes = [
             ("app", {"ports": ["8080:8080"]}),
+            ("app", {"ports": ["7102:7102"]}),
             ("app", {"networks": {"default": {}}}),
             ("app", {"network_mode": "host"}),
             ("edge", {"ports": ["443:443"]}),
@@ -111,6 +126,10 @@ class TunnelTest(unittest.TestCase):
                 model["services"][service].update(change)
                 with self.assertRaises(ValueError):
                     check(model, self.root)
+        model = self.simulate()
+        model["services"]["app"]["environment"]["SUI_FRP_ENABLED"] = "panel"
+        with self.assertRaises(ValueError):
+            check(model, self.root)
         for key, value in [("TS_ROUTES", "192.0.2.0/24"), ("PUBLIC_ORIGIN", ORIGIN + "/"),
                            ("TS_USERSPACE", "false"), ("TS_EXTRA_ARGS", "--advertise-exit-node")]:
             with self.subTest(key=key):

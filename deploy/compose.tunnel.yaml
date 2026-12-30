@@ -1,12 +1,14 @@
 # Use after the repository-root compose.yaml. Only edge owns a network.
 services:
   app:
+    ports: !reset []
     network_mode: service:edge
     depends_on:
       edge:
         condition: service_healthy
         restart: true
     environment:
+      SUI_FRP_ENABLED: "0"
       PUBLIC_ORIGIN: &origin "${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to the HTTPS MagicDNS origin}"
 
   edge:

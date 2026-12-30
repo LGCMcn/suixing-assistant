@@ -26,6 +26,7 @@ def check(model, root=ROOT):
     require(dep["condition"] == "service_healthy" and dep.get("restart") is True,
             "Missing edge readiness dependency")
     env = app["environment"]
+    require(env.get("SUI_FRP_ENABLED") == "0", "Disable the Sakura launcher in edge mode")
     require(env["DATA_DIR"] == "/var/lib/suixing/data"
             and env["KEY_DIR"] == "/var/lib/suixing/private" and env["PORT"] == "9000",
             "Unexpected app data/key paths or port")

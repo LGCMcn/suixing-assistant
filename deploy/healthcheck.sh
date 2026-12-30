@@ -12,3 +12,6 @@ probe() {
 probe http://127.0.0.1:8080/
 probe --header "Origin: $origin" --header 'Content-Type: application/json' \
     --header 'X-Assistant: settings-v1' --data '{}' http://127.0.0.1:8080/api/state
+if [ "${SUI_FRP_ENABLED:-0}" = panel ]; then
+    sakura-panel check
+fi

@@ -1,6 +1,6 @@
 services:
   app:
-    image: suixing-assistant:0.2.0
+    image: suixing-assistant:0.3.0
     pull_policy: never
     build:
       context: .
@@ -9,7 +9,7 @@ services:
       DATA_DIR: /var/lib/suixing/data
       KEY_DIR: /var/lib/suixing/private
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-http://127.0.0.1:8080}"
-      SUI_FRP_ENABLED: "${SUI_FRP_ENABLED:-0}"
+      SUI_FRP_ENABLED: "${SUI_FRP_ENABLED:-panel}"
       SUI_FRP_TUNNEL_ID: "${SUI_FRP_TUNNEL_ID:-}"
       SUI_CVM_ENABLED: "${SUI_CVM_ENABLED:-0}"
       SUI_CVM_TRANSPORT: "${SUI_CVM_TRANSPORT:-ssh}"
@@ -28,6 +28,9 @@ services:
       SUI_CVM_DAILY_FEN: "${SUI_CVM_DAILY_FEN:-}"
       MODEL_ALLOWLIST: "${MODEL_ALLOWLIST:-}"
     user: "10001:10001"
+    # Set SUI_PANEL_BIND to the NAS management LAN address for other devices.
+    ports:
+      - "${SUI_PANEL_BIND:-127.0.0.1}:${SUI_PANEL_PORT:-7102}:7102/tcp"
     read_only: true
     cap_drop:
       - ALL
@@ -38,9 +41,11 @@ services:
     volumes:
       - data:/var/lib/suixing/data
       - private:/var/lib/suixing/private
+      - sakura:/var/lib/suixing/sakura
     restart: unless-stopped
     stop_grace_period: 40s
 
 volumes:
   data: {}
   private: {}
+  sakura: {}

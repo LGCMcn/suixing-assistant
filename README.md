@@ -2,7 +2,7 @@
 
 在手机上和自己的模型对话，把账号、对话和密钥留在家中 NAS。需要运行 Linux 命令时，管理员可审核脚本并单独确认使用腾讯云竞价实例。项目采用 MIT 许可。
 
-**v0.2.0 单镜像预览**　Intel / AMD 64 位 NAS 的一个容器包含 Go、SQLite、Nginx、樱花 FRP、手机网页和可下载的 Flutter Android APK。另有 iOS 工程源码。公网隧道和实际购机默认关闭。尚未完成真实云账单和手机真机验证。
+**v0.3.0 单镜像预览**　Intel / AMD 64 位 NAS 的一个容器包含 Go、SQLite、Nginx、樱花 FRP 官方 Linux AMD64 启动器及 WebUI、手机网页和可下载的 Flutter Android APK。另有 iOS 工程源码。新卷首次启动不连接任何隧道，实际购机默认关闭。尚未完成真实云账单和手机真机验证。第三方启动器及 frpc 遵循各自的许可和使用条款。
 
 ## 从本地开始
 
@@ -22,7 +22,8 @@ go run .
 
 ## NAS 与手机
 
-- [单镜像 NAS 部署](NAS部署.md) 包含导入、持久化、樱花 FRP 和 SSH 的配置步骤。Nginx 监听 127.0.0.1:8080，Go 监听 127.0.0.1:9000。默认不发布宿主端口。
+- [单镜像 NAS 部署](NAS部署.md) 说明如何导入和更新。只映射樱花官方面板的 `7102/tcp` 到 NAS 管理网地址，打开 `https://NAS内网IP:7102`。在 NAS 终端用 `docker exec suixing sakura-panel` 查看证书指纹和面板密码。Compose 默认只绑定宿主回环，可用 `SUI_PANEL_BIND` 指定 NAS 管理网 IPv4 地址。
+- 登录启动器后，在「设置」输入樱花访问密钥，在「隧道」将随行助手指向容器内的 `127.0.0.1:8080`（HTTP）。Go 只监听 `127.0.0.1:9000`。勿穿透 7102 和 9000。
 - 手机通过可信 HTTPS 打开服务，在登录页或「我的账号」点「下载 Android 安装包」。也可直接访问 `/download/suixing.apk`。首次连接填与 `PUBLIC_ORIGIN` 一致的地址。[Flutter 工程](mobile/README.md) 提供客户端源码。
 - [多用户设计与接口](docs/architecture-v2.md) · [对话协议](docs/r01-api.md) · [竞价配置](docs/cvm-config.md) · [SSH 执行](docs/cvm-ssh.md) · [许可](LICENSE)
 
@@ -40,6 +41,8 @@ go run .
 | --- | --- |
 | PORT | 本地 Go 端口，独立运行时为 19830 |
 | PUBLIC_ORIGIN | 客户端看到的完整源地址，含非默认端口，末尾无斜杠 |
+| SUI_FRP_ENABLED | 完整镜像默认 `panel`，由官方 WebUI 管理。用 `0` 关闭，`1` 沿用单隧道文件模式 |
+| SUI_PANEL_BIND、SUI_PANEL_PORT | Compose 的宿主绑定地址及端口，默认 `127.0.0.1:7102` |
 | DATA_DIR、KEY_DIR | 数据与主密钥目录，必须持久化并分开备份 |
 | MODEL_ALLOWLIST | 精确允许的自定义 HTTPS 模型基础地址 |
 | SUI_CVM_* | [云任务参数](docs/cvm-config.md)，凭据只在个人连接页录入 |
