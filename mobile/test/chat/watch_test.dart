@@ -13,7 +13,7 @@ void main() {
 
   setUp(() {
     bridge = FakeBridge();
-    reply = Completer<Json>();
+    reply = Completer<Json>.sync();
     bridge.handlers['chat/list'] = (_) => page([running]);
     bridge.handlers['chat/read'] = (_) => snapshot(running, [
       turn('t', '部分回答', status: 'running', version: 6),
@@ -115,12 +115,16 @@ void main() {
   testWidgets('后台不再轮询，前台按 ID 恢复，旧 watch 回来不回退', (tester) async {
     await mount(tester, bridge);
     await openThread(tester, '甲');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump(const Duration(seconds: 30));
     expect(bridge.calls('chat/watch'), hasLength(1));
     bridge.handlers['chat/read'] = (_) => snapshot(thread('甲'), [
       turn('t', '已在后台完成', version: 8),
     ]);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     await tester.pump();
@@ -138,10 +142,14 @@ void main() {
     bridge.handlers['chat/send'] = (_) => sent.future;
     await mount(tester, bridge);
     await send(tester, '先离开');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     sent.complete({'ThreadID': '甲', 'TurnID': 't'});
     await tester.pump();
     expect(bridge.calls('chat/watch'), isEmpty);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     await tester.pump();
