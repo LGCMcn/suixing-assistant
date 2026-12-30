@@ -98,7 +98,10 @@ class FakeBridge implements AppBridge {
 }
 
 Future<void> mount(WidgetTester tester, FakeBridge bridge) async {
-  await tester.pumpWidget(MaterialApp(home: ChatScreen(bridge: bridge)));
+  await tester.pumpWidget(MaterialApp(
+    theme: ThemeData(splashFactory: InkRipple.splashFactory),
+    home: ChatScreen(bridge: bridge),
+  ));
   await tester.pump();
 }
 

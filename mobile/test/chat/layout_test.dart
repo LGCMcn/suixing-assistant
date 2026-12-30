@@ -18,6 +18,7 @@ void main() {
     bridge.handlers['chat/list'] = (_) => page([item]);
     bridge.handlers['chat/read'] = (_) => snapshot(item, [turn('1', content)]);
     await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(splashFactory: InkRipple.splashFactory),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(1.6)),
         child: child!,
