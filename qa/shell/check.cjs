@@ -10,7 +10,7 @@ const js = read('app.js');
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
 assert.equal(ids.length, new Set(ids).size, 'duplicate HTML id');
 const required = [
-  'load', 'auth', 'sign', 'app', 'chat', 'tasks', 'profiles', 'account', 'admin',
+  'load', 'auth', 'sign', 'app', 'chat', 'library', 'jobs', 'tasks', 'profiles', 'account', 'admin',
   'heading', 'intro', 'new', 'selection-label', 'chosen', 'chosen-info', 'switch',
   'list-title', 'list', 'foot', 'editor', 'editor-title', 'connection', 'provider',
   'label', 'protocol-row', 'protocol', 'region-row', 'region', 'endpoint', 'endpoint-tip',
@@ -25,8 +25,12 @@ assert.equal((html.match(/\bdata-close\b/g) || []).length, 3);
 const scripts = html.match(/<script\b[^>]*>/g);
 assert(scripts.every(tag => /\bdefer\b/.test(tag)));
 const urls = tags => tags.map(tag => tag.match(/(?:src|href)="([^"]+)"/)[1]);
-assert.deepEqual(urls(scripts), ['/profiles.js', '/text.js', '/chat.js', '/tasks.js', '/app.js']);
-assert.deepEqual(urls(html.match(/<link rel="stylesheet"[^>]*>/g)), ['/style.css', '/chat.css', '/tasks.css']);
+assert.deepEqual(urls(scripts), [
+  '/profiles.js', '/text.js', '/chat.js', '/tasks.js', '/library.js', '/jobs.js', '/app.js'
+]);
+assert.deepEqual(urls(html.match(/<link rel="stylesheet"[^>]*>/g)), [
+  '/style.css', '/chat.css', '/tasks.css', '/library.css', '/jobs.css'
+]);
 assert.match(html, /rel="manifest" href="\/manifest.webmanifest"/);
 assert.match(html, /rel="apple-touch-icon" href="\/icons\/apple-touch-icon.png"/);
 assert.doesNotMatch(js, /\b(localStorage|sessionStorage|indexedDB|caches|innerHTML|outerHTML|insertAdjacentHTML)\b|document\.cookie/);

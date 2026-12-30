@@ -16,6 +16,12 @@ function check(ok) {
   if (!ok) throw new Error('check failed');
 }
 
+function checkedData(data) {
+  const raw = JSON.stringify(data);
+  check(!raw.includes(password) && !raw.includes(key));
+  return data;
+}
+
 async function api(page, route, body = {}, expected = 200) {
   const result = await page.evaluate(async ({ route, body }) => {
     const response = await fetch('/api/' + route, {
@@ -26,18 +32,19 @@ async function api(page, route, body = {}, expected = 200) {
     return { status: response.status, data: await response.json() };
   }, { route, body });
   check(result.status === expected);
-  const raw = JSON.stringify(result.data);
-  check(!raw.includes(password) && !raw.includes(key));
-  return result.data;
+  return checkedData(result.data);
+}
+
+async function posted(page, route) {
+  const response = await page.waitForResponse(r =>
+    r.url() === origin + '/api/' + route && r.request().method() === 'POST');
+  check(response.status() === 200);
+  return checkedData(await response.json());
 }
 
 async function submit(page, button, route) {
-  const [response] = await Promise.all([
-    page.waitForResponse(r => r.url() === origin + '/api/' + route && r.request().method() === 'POST'),
-    button.click(),
-  ]);
-  check(response.status() === 200);
-  return response.json();
+  const [data] = await Promise.all([posted(page, route), button.click()]);
+  return data;
 }
 
 async function menu(page, selector) {
@@ -55,6 +62,27 @@ async function login(page, name) {
   await submit(page, page.locator('#submit-auth'), 'login');
   await page.locator('#app').waitFor();
   check((await api(page, 'state')).User.Name === name);
+}
+
+async function androidPackage(page) {
+  stage('download');
+  const box = page.locator('#install-auth');
+  await box.waitFor();
+  const pkg = (await api(page, 'state')).Android;
+  const expected = Buffer.from('PK\x03\x04offline-android-payload');
+  check(pkg.Size === expected.length);
+  check(pkg.SHA256 === require('node:crypto').createHash('sha256').update(expected).digest('hex'));
+  check((await box.textContent()).includes(pkg.SHA256));
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), box.getByRole('link', { name: /下载 Android 安装包/ }).click(),
+  ]);
+  try {
+    check(download.suggestedFilename() === 'suixing.apk');
+    check((await fs.promises.readFile(await download.path())).equals(expected));
+  } finally {
+    await download.delete();
+  }
 }
 
 async function logout(page) {
@@ -84,7 +112,13 @@ async function screenshot(page) {
 
 async function configure(page) {
   stage('configure');
-  await menu(page, '[data-page="model"]');
+  if (probe) {
+    // probe.js populates the panel but replaces the shell that normally opens it.
+    await page.locator('#profiles').evaluate(panel => { panel.hidden = false; });
+    await page.locator('#intro').filter({ hasText: '页面脚本为测试替身' }).waitFor();
+  } else {
+    await menu(page, '[data-page="model"]');
+  }
   await page.locator('#new').click();
   await page.locator('#provider').selectOption('custom');
   await page.locator('#label').fill(label);
@@ -215,6 +249,121 @@ async function conversation(page, profileID) {
   return { page, thread };
 }
 
+async function openLibrary(page) {
+  const [memories, files] = await Promise.all([
+    posted(page, 'memory/list'), posted(page, 'files/list'), menu(page, '[data-page="library"]'),
+  ]);
+  return { memories: memories.Items, files: files.Items };
+}
+
+async function readLibrary(page, { memoryID, text, fileID, name, size }) {
+  stage('library-read');
+  const { memories, files } = await openLibrary(page);
+  check(memories.length === 1 && memories[0].ID === memoryID && memories[0].Text === text);
+  check(files.length === 1 && files[0].ID === fileID && files[0].Name === name && files[0].Size === size);
+  const root = page.locator('#library');
+  await root.getByText(text, { exact: true }).waitFor();
+  await root.getByText(name, { exact: true }).waitFor();
+}
+
+async function library(page) {
+  stage('memory');
+  const text = '离线偏好：请先列出要点。';
+  const name = '离线笔记.txt';
+  const buffer = Buffer.from('本机附件\n第二行 123\n');
+  const root = page.locator('#library');
+  const dialog = root.getByRole('dialog');
+  await openLibrary(page);
+  await root.getByRole('button', { name: '新建记忆' }).click();
+  await dialog.getByRole('textbox').fill(text);
+  const memory = await submit(page, dialog.getByRole('button', { name: '保存' }), 'memory/save');
+  check(memory.ID);
+  await root.getByText(text, { exact: true }).waitFor();
+
+  stage('upload');
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'), root.getByRole('button', { name: '上传附件' }).click(),
+  ]);
+  const [file] = await Promise.all([
+    posted(page, 'files/put'), picker.setFiles({ name, mimeType: 'text/plain', buffer }),
+  ]);
+  check(file.ID);
+  await root.getByText(name, { exact: true }).waitFor();
+
+  stage('library-read');
+  // Leave the library via a draft, then verify a fresh mount reads both stored records.
+  await root.getByRole('button', { name: '带入聊天' }).click();
+  check(await page.locator('#chat').getByRole('textbox', { name: '输入消息' }).inputValue() === text);
+  const saved = { memoryID: memory.ID, text, fileID: file.ID, name, size: buffer.length };
+  await readLibrary(page, saved);
+  const row = root.getByRole('article').filter({ hasText: name });
+  const preview = row.getByRole('button', { name: '预览' });
+  for (const escape of [true, false]) {
+    const read = await submit(page, preview, 'files/read');
+    check(read.Name === name && read.Data === buffer.toString('base64'));
+    check(await dialog.locator('pre').textContent() === buffer.toString());
+    if (escape) await page.keyboard.press('Escape');
+    else await dialog.getByRole('button', { name: '关闭' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    check(await preview.evaluate(el => el === document.activeElement));
+  }
+
+  stage('download');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), row.getByRole('button', { name: '下载' }).click(),
+  ]);
+  try {
+    check(download.suggestedFilename() === name);
+    check((await fs.promises.readFile(await download.path())).equals(buffer));
+  } finally {
+    await download.delete();
+  }
+  return saved;
+}
+
+async function libraryIsolation(page, { fileID, text, name }) {
+  stage('library-isolation');
+  // The guest has no model, so the composer is hidden. Check its value as well.
+  check(await page.locator('#chat textarea[aria-label="输入消息"]').inputValue() === '');
+  const { memories, files } = await openLibrary(page);
+  check(memories.length === 0 && files.length === 0);
+  const root = page.locator('#library');
+  await root.getByText(/^还没有记忆/).waitFor();
+  await root.getByText(/^还没有附件/).waitFor();
+  const content = await root.textContent();
+  check(!content.includes(text) && !content.includes(name));
+  await api(page, 'files/read', { ID: fileID }, 404);
+}
+
+async function disabledJobs(page, admin) {
+  stage('jobs');
+  const [config, history] = await Promise.all([
+    posted(page, 'jobs/config'), posted(page, 'jobs/list'), menu(page, '[data-page="jobs"]'),
+  ]);
+  check(config.Enabled === false && config.Admin === admin && history.Items.length === 0);
+  if (admin) check(config.DailyFen === 100 && config.UsedFen === 0);
+  const root = page.locator('#jobs');
+  await root.getByText('执行已禁用', { exact: true }).waitFor();
+  await root.getByText(admin ? /云端任务默认关闭/ : /仅管理员可执行付费任务/).waitFor();
+  await root.getByText('暂无云端任务。').waitFor();
+  await root.getByRole('textbox', { name: '运行命令' }).fill('echo offline');
+  check(await root.locator('[data-review]').isDisabled());
+  check(await root.locator('[data-confirm]').isDisabled());
+  check(!await root.locator('dialog').isVisible());
+}
+
+async function simulatedBudget(page) {
+  stage('tasks');
+  await menu(page, '[data-page="tasks"]');
+  const root = page.locator('#tasks');
+  await root.getByText('离线演示 · 不计费').waitFor();
+  await root.getByRole('button', { name: '超出预算' }).click();
+  await root.getByRole('button', { name: '模拟预算检查' }).click();
+  await root.getByText('已拦截', { exact: true }).waitFor();
+  await root.getByText('未创建', { exact: true }).waitFor();
+  await root.getByText('模拟累计 ¥0.00').waitFor();
+}
+
 async function run() {
   check(['probe','web'].includes(mode) && ['desktop','phone'].includes(device));
   check(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
@@ -241,7 +390,9 @@ async function run() {
     await context.routeWebSocket('**/*', ws => { failed = true; return ws.close(); });
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
-      if (url.origin !== origin) { failed = true; return route.abort(); }
+      const jobWrite = url.pathname.startsWith('/api/jobs/') &&
+        !['/api/jobs/config', '/api/jobs/list'].includes(url.pathname);
+      if (url.origin !== origin || jobWrite) { failed = true; return route.abort(); }
       if (probe && url.pathname === '/app.js') {
         return route.fulfill({ path: path.join(__dirname, 'probe.js'), contentType: 'text/javascript' });
       }
@@ -255,14 +406,28 @@ async function run() {
       check(await page.evaluate(() => !!(window.SuiChat?.mount && window.SuiProfiles?.mount &&
         document.querySelector('#chat') && document.querySelector('[data-page="chat"]'))));
     }
+    if (!probe) await androidPackage(page);
     stage('login');
     await login(page, 'Owner09');
+    if (!probe) {
+      await menu(page, '[data-page="account"]');
+      await page.locator('#install-account a[href="/download/suixing.apk"]').waitFor();
+    }
     const id = await configure(page);
-    let thread;
+    let thread, saved;
     if (probe) await screenshot(page);
-    else ({ page, thread } = await conversation(page, id));
+    else {
+      ({ page, thread } = await conversation(page, id));
+      await simulatedBudget(page);
+      await disabledJobs(page, true);
+      saved = await library(page);
+    }
     stage('logout');
     await logout(page);
+    if (!probe) {
+      await api(page, 'memory/list', {}, 401);
+      await api(page, 'files/read', { ID: saved.fileID }, 401);
+    }
     stage('isolation');
     await login(page, 'Guest09');
     check((await api(page, 'state')).Profiles.length === 0);
@@ -271,8 +436,19 @@ async function run() {
       await api(page, 'chat/read', thread, 404);
       check((await api(page, 'chat/list')).Threads.length === 0);
       check(!await page.locator('#chat').evaluate((el, answer) => el.textContent.includes(answer), answer));
+      await libraryIsolation(page, saved);
+      await disabledJobs(page, false);
     }
+    stage('logout');
     await logout(page);
+    if (!probe) {
+      // Empty guest lists must not pass just because logout discarded the owner's data.
+      stage('login');
+      await login(page, 'Owner09');
+      await readLibrary(page, saved);
+      stage('logout');
+      await logout(page);
+    }
     check(!failed);
     await context.close();
   } finally {

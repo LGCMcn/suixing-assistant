@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../bridge.dart';
+import '../src/secret_input.dart';
 
 part 'auth/auth_form.dart';
 

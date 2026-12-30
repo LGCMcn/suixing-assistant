@@ -31,7 +31,7 @@
   }
 
   function machine(c) {
-    return [c.Zone, c.InstanceType, c.ImageID].join(' · ');
+    return [c.Zone, c.InstanceType, c.ImageID, c.Transport === 'ssh' ? 'SSH' : '腾讯云 TAT'].join(' · ');
   }
 
   function terms(c) {
@@ -117,13 +117,17 @@
     let writing = false;
     let stale = true;
 
+    function canManage(c) {
+      return c?.Admin === true && ctx.state?.User?.Admin === true;
+    }
+
     function permitted(c) {
-      return c?.Enabled === true && c.Admin === true && ctx.state?.User?.Admin !== false;
+      return c?.Enabled === true && canManage(c);
     }
 
     function restriction(c) {
       if (!c) return '暂时无法读取部署配置，已禁止启动。请刷新状态。';
-      if (c.Admin !== true || ctx.state?.User?.Admin === false) return '仅管理员可执行付费任务。请联系管理员。';
+      if (!canManage(c)) return '仅管理员可执行付费任务。请联系管理员。';
       if (c.Enabled !== true) return '云端任务默认关闭。请管理员在部署端配置竞价实例和日预算并启用后刷新。';
       if (!profiles.length) return '请在云服务器设置中添加腾讯云 CVM 连接，使用默认端点 ' + endpoint;
       if (!validBudget(c) || !c.Zone || !c.InstanceType || !c.ImageID ||
@@ -170,8 +174,8 @@
         !command.value.trim() || bytes > 4096;
       $('[data-refresh]').disabled = lock;
       confirm.disabled = !agree.checked || writing || !review;
-      for (const button of list.querySelectorAll('button')) {
-        button.disabled = lock || stale || !permitted(config);
+      for (const button of list.querySelectorAll('button[data-action]')) {
+        button.disabled = lock || stale || !canManage(config);
       }
     }
 
@@ -289,7 +293,7 @@
     async function start(snapshot) {
       const current = await api('config');
       if (signal.aborted) return;
-      const fields = ['Zone', 'InstanceType', 'ImageID', 'MaxPrice', 'Minutes', 'ReserveFen', 'DailyFen', 'UsedFen'];
+      const fields = ['Transport', 'Zone', 'InstanceType', 'ImageID', 'MaxPrice', 'Minutes', 'ReserveFen', 'DailyFen', 'UsedFen'];
       if (restriction(current) || fields.some(key => current[key] !== snapshot.config[key])) {
         error.textContent = '权限、预算或实例配置已变化，未提交。请重新核对。';
         return;
@@ -308,10 +312,10 @@
     }
 
     async function change(action, id) {
-      if (writing || reading || signal.aborted || !permitted(config) || stale) return;
+      if (writing || reading || signal.aborted || !canManage(config) || stale) return;
       const snapshot = review;
       if (action === 'start') {
-        if (!snapshot || !dialog.open || !agree.checked) return;
+        if (!permitted(config) || !snapshot || !dialog.open || !agree.checked) return;
       } else {
         const job = items.find(item => item.ID === id);
         if (!job || (action === 'cancel' ? !cancellable.has(job.Status) :
@@ -329,7 +333,7 @@
         } else {
           const result = await api(action, { ID: id });
           if (signal.aborted) return;
-          if (action === 'cancel' ? result?.ok !== true : result?.ok === false) throw new Error();
+          if (result?.ok !== true) throw new Error();
           message.textContent = action === 'retry' ? '已请求再次回收，请核对后续状态。' : '已请求取消，请继续关注回收状态。';
         }
       } catch (err) {

@@ -1,9 +1,9 @@
-# Only production inputs. Keep the tunnel, local state and QA out of the context.
+# Only production sources and the signed APK. Never include runtime secrets.
 **
 !go.mod
 !go.sum
 !*.go
-!internal/modelapi/*.go
+!internal/**/*.go
 !web/*.html
 !web/*.css
 !web/*.js
@@ -13,6 +13,11 @@
 !deploy/nginx.conf
 !deploy/entrypoint.sh
 !deploy/healthcheck.sh
+!deploy/bundle/suixing.apk
+!LICENSE
+!NAS部署.md
+!docs/cvm-config.md
+!docs/cvm-ssh.md
 
 **/*_test.go
 **/.*

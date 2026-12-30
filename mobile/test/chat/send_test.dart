@@ -74,7 +74,13 @@ void main() {
       turn('t', '同版本', status: 'running', version: 2),
       turn('t', '第一段和第二段', version: 3),
     ];
-    bridge.handlers['chat/watch'] = (_) => {'Turn': replies.removeAt(0)};
+    // 只完成当前请求，避免一次推进虚拟时钟跨过多个立即返回的快照。
+    final polls = <Completer<Json>>[];
+    bridge.handlers['chat/watch'] = (_) {
+      final poll = Completer<Json>();
+      polls.add(poll);
+      return poll.future;
+    };
     await mount(tester, bridge);
     await tester.enterText(find.byType(TextField), '发送一次');
     await tester.pump();
@@ -88,9 +94,18 @@ void main() {
     await tester.pump();
     expect(bridge.calls('chat/watch').single,
         {'ID': 'one', 'TurnID': 't', 'Version': 0});
-    for (var i = 0; i < 3; i++) {
-      expect(find.text('第一段'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 400));
+    for (var i = 0; i < replies.length; i++) {
+      expect(polls, hasLength(i + 1));
+      polls[i].complete({'Turn': replies[i]});
+      await tester.pump();
+      await tester.pump();
+      if (i < replies.length - 1) {
+        expect(find.text('第一段'), findsOneWidget);
+        expect(find.text('过期'), findsNothing);
+        expect(find.text('同版本'), findsNothing);
+        expect(find.byTooltip('停止回答'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 400));
+      }
     }
     expect(bridge.calls('chat/watch').map((c) => c['Version']), [0, 2, 2, 2]);
     expect(find.text('第一段和第二段'), findsOneWidget);

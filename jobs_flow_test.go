@@ -25,7 +25,7 @@ func (f *cloudFixture) Call(ctx context.Context, service, action string, params 
 	var response any
 	switch action {
 	case "RunInstances":
-		if params["InstanceChargeType"] != "SPOTPAID" || params["InstanceCount"] != 1 {
+		if params["InstanceChargeType"] != "SPOTPAID" || params["InstanceCount"] != 1 || params["LoginSettings"] != nil {
 			return errors.New("invalid purchase")
 		}
 		f.started.Add(1)
@@ -66,7 +66,7 @@ func (f *cloudFixture) Call(ctx context.Context, service, action string, params 
 }
 func jobFixture(t *testing.T) (*app, chatTestUser, *cloudFixture, startJob) {
 	t.Helper()
-	for key, value := range map[string]string{"ENABLED": "1", "ZONE": "ap-guangzhou-3", "TYPE": "S5.MEDIUM4", "IMAGE": "img-test1", "VPC": "vpc-test1", "SUBNET": "subnet-test1", "SG": "sg-test1", "MAX_PRICE": "0.20", "MINUTES": "5", "RESERVE_FEN": "25", "DAILY_FEN": "25"} {
+	for key, value := range map[string]string{"ENABLED": "0", "TRANSPORT": "", "ZONE": "ap-guangzhou-3", "TYPE": "S5.MEDIUM4", "IMAGE": "img-test1", "VPC": "vpc-test1", "SUBNET": "subnet-test1", "SG": "sg-test1", "MAX_PRICE": "0.20", "MINUTES": "5", "RESERVE_FEN": "25", "DAILY_FEN": "25"} {
 		t.Setenv("SUI_CVM_"+key, value)
 	}
 	a := chatTestOpen(t, t.TempDir())
@@ -74,6 +74,8 @@ func jobFixture(t *testing.T) (*app, chatTestUser, *cloudFixture, startJob) {
 	id := a.save(user.id, update{Label: "test", Provider: "tencent", Endpoint: "https://cvm.tencentcloudapi.com", Protocol: "cvm", Region: "ap-guangzhou", AccessID: "fixture-id", Secret: "fixture-secret"})
 	f := new(cloudFixture)
 	a.jobs.connect = func(string, string, string) tc.API { return f }
+	// Enable only this in-memory fixture, keeping the process cloud switch off.
+	a.jobs.enabled = func() bool { return true }
 	a.jobs.interval = time.Millisecond
 	return a, user, f, startJob{ProfileID: id, RequestID: user.send(1, "", "").RequestID, Command: "printf ok", Confirm: true}
 }
@@ -105,9 +107,12 @@ func TestCloudSubmissionAndIsolation(t *testing.T) {
 	v.Confirm = false
 	chatTestAPI[obj](t, a, u, "jobs/start", v, 400)
 	v.Confirm = true
-	t.Setenv("SUI_CVM_ENABLED", "0")
+	a.jobs.enabled = cloudEnabled
 	chatTestAPI[obj](t, a, u, "jobs/start", v, 403)
-	t.Setenv("SUI_CVM_ENABLED", "1")
+	a.jobs.enabled = func() bool { return true }
+	if cfg := chatTestAPI[obj](t, a, u, "jobs/config", obj{}, 200); cfg["Transport"] != "tat" || cfg["Enabled"] != true {
+		t.Fatal("expected TAT by default")
+	}
 	id := chatTestAPI[obj](t, a, u, "jobs/start", v, 200)["ID"]
 	if id != chatTestAPI[obj](t, a, u, "jobs/start", v, 200)["ID"] {
 		t.Fatal("duplicate")
@@ -154,7 +159,7 @@ func TestCloudCancelAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.missing.Store(false)
-	t.Setenv("SUI_CVM_ENABLED", "0")
+	a.jobs.enabled = cloudEnabled
 	if err := a.resumeJobs(); err != nil {
 		t.Fatal(err)
 	}

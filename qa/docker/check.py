@@ -46,7 +46,12 @@ class Contract(unittest.TestCase):
         self.assertNotRegex(image, r"(?im)^EXPOSE\s|^COPY\s+\.\s")
         rules = (ROOT / ".dockerignore").read_text().splitlines()
         self.assertEqual(next(r for r in rules if r and not r.startswith("#")), "**")
-        self.assertIn("!internal/modelapi/*.go", rules)
+        self.assertIn("!internal/**/*.go", rules)
+        self.assertIn("!deploy/bundle/suixing.apk", rules)
+        for rule in ("frpc_linux_amd64", "sha256sum -c -", "suixing.apk.sha256",
+                     "SUI_CVM_TRANSPORT=ssh", "SUI_FRP_ENABLED=0", "SUI_CVM_ENABLED=0"):
+            self.assertIn(rule, image)
+        self.assertNotIn("NATFRP_TOKEN", image)
         self.assertIn("!web/icons/*.png", rules)
         self.assertIn("**/*_test.go", rules)
 
@@ -62,6 +67,10 @@ class Contract(unittest.TestCase):
         self.assertTrue(app["tmpfs"][0].startswith("/tmp:"))
         self.assertGreater(int(app["stop_grace_period"].removesuffix("s")), 30)
         env = app["environment"]
+        self.assertEqual(env["SUI_CVM_TRANSPORT"], "${SUI_CVM_TRANSPORT:-ssh}")
+        self.assertEqual(env["SUI_FRP_ENABLED"], "${SUI_FRP_ENABLED:-0}")
+        self.assertNotIn("NATFRP_TOKEN", env)
+        self.assertEqual(app["pull_policy"], "never")
         self.assertEqual(env["PORT"], "9000")
         self.assertIn("http://127.0.0.1:8080", env["PUBLIC_ORIGIN"])
         self.assertEqual(set(cfg["volumes"]), {"data", "private"})

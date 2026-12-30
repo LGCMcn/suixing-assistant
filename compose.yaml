@@ -1,5 +1,7 @@
 services:
   app:
+    image: suixing-assistant:0.2.0
+    pull_policy: never
     build:
       context: .
     environment:
@@ -7,7 +9,13 @@ services:
       DATA_DIR: /var/lib/suixing/data
       KEY_DIR: /var/lib/suixing/private
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-http://127.0.0.1:8080}"
-      SUI_CVM_ENABLED: "${SUI_CVM_ENABLED:-}"
+      SUI_FRP_ENABLED: "${SUI_FRP_ENABLED:-0}"
+      SUI_FRP_TUNNEL_ID: "${SUI_FRP_TUNNEL_ID:-}"
+      SUI_CVM_ENABLED: "${SUI_CVM_ENABLED:-0}"
+      SUI_CVM_TRANSPORT: "${SUI_CVM_TRANSPORT:-ssh}"
+      SUI_CVM_SSH_KEY_ID: "${SUI_CVM_SSH_KEY_ID:-}"
+      SUI_CVM_SSH_USER: "${SUI_CVM_SSH_USER:-}"
+      SUI_CVM_SSH_PRIVATE_KEY_FILE: /run/secrets/cvm_login
       SUI_CVM_ZONE: "${SUI_CVM_ZONE:-}"
       SUI_CVM_TYPE: "${SUI_CVM_TYPE:-}"
       SUI_CVM_IMAGE: "${SUI_CVM_IMAGE:-}"

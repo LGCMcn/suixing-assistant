@@ -18,6 +18,8 @@ type API interface {
 type Plan struct {
 	Region, Zone, InstanceType, ImageID, VpcID, SubnetID, SecurityGroupID, MaxPrice, Token string
 	Minutes                                                                                int
+	Transport                                                                              string `json:",omitempty"`
+	SSHKeyID                                                                               string `json:"-"` // launch only, not needed for recovery
 }
 
 type client struct {

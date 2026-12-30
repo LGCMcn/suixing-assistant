@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 
 import '../bridge.dart';
+import '../src/secret_input.dart';
 import 'settings/validation.dart';
 
 part 'settings/connections.dart';

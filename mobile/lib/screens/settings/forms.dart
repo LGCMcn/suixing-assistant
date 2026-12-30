@@ -9,7 +9,9 @@ Widget _field(
   String? hint,
   ValueChanged<String>? onChanged,
 }) {
-  return TextField(
+  TextField buildField(bool showCursor, List<TextInputFormatter>? formatters) => TextField(
+    showCursor: showCursor,
+    inputFormatters: formatters,
     controller: controller,
     decoration: InputDecoration(
       labelText: label,
@@ -31,6 +33,7 @@ Widget _field(
     smartQuotesType: SmartQuotesType.disabled,
     onChanged: onChanged,
   );
+  return private ? SecretInput(buildField) : buildField(true, null);
 }
 
 Widget _dropdown(

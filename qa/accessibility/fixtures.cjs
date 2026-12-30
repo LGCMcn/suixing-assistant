@@ -11,7 +11,8 @@ function state(signedIn) {
     ID: 'custom', Title: '自定义连接', Kind: 'model',
     Endpoint: '', Protocol: 'chat', Region: '',
   };
-  const snapshot = { Setup: false, Mode: 'open', User: null, Providers: [provider] };
+  const snapshot = { Setup: false, Mode: 'open', User: null, Providers: [provider],
+    Android: { Size: 67108864, SHA256: 'ab'.repeat(32) } };
   if (signedIn) {
     snapshot.User = { ID: 25, Name: '演示用户', Admin: false, Disabled: false };
     snapshot.Profiles = Object.values(labels).map((Label, index) => ({
@@ -35,10 +36,17 @@ function mountStatic(snapshot) {
     el('confirm-row').hidden = el('code-row').hidden = true;
     write('auth-tip', '使用本机账号登录。');
     write('alternate', '注册新账号');
+    const install = el('install-auth');
+    if (install && snapshot.Android) {
+      install.hidden = false;
+      install.querySelector('a').textContent = '下载 Android 安装包 · 64.0 MB';
+      install.querySelector('small').textContent = '安装后填写服务地址 https://example.invalid。SHA-256 ' + snapshot.Android.SHA256;
+    }
     return;
   }
 
   el('admin-nav').hidden = true;
+  el('profiles').hidden = false;
   document.querySelector('[data-page="model"]').setAttribute('aria-current', 'page');
   write('who', snapshot.User.Name);
   write('role', '普通用户');

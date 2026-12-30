@@ -80,7 +80,10 @@ class _JobsBodyState extends State<_JobsBody> {
   ({String profile, String command, String id})? _pending;
 
   bool get _busy => _loading || _sending;
-  bool get _allowed => _config['Enabled'] == true && _config['Admin'] == true;
+  // Turning off new purchases must leave cleanup available to the owner.
+  bool get _canManage =>
+      _config['Admin'] == true && _bridge.state['User']?['Admin'] == true;
+  bool get _allowed => _canManage && _config['Enabled'] == true;
 
   Map<String, Json> get _profiles {
     final raw = _bridge.state['Profiles'];
@@ -130,7 +133,7 @@ class _JobsBodyState extends State<_JobsBody> {
       final config = await _bridge.api('jobs/config', {});
       if (!mounted) return;
       if (config is! Json) throw const FormatException();
-      final response = config['Admin'] == true
+      final response = config['Admin'] == true && _bridge.state['User']?['Admin'] == true
           ? await _bridge.api('jobs/list', {})
           : <String, dynamic>{'Items': []};
       if (!mounted) return;
@@ -164,7 +167,7 @@ class _JobsBodyState extends State<_JobsBody> {
 
   String? get _blocked {
     if (_config.isEmpty) return '尚未取得部署配置，禁止启动。';
-    if (_config['Admin'] != true) return '仅管理员可运行云任务。';
+    if (!_canManage) return '仅管理员可运行云任务。';
     if (!_allowed) return '当前部署未启用付费云任务。';
     final reserve = _config['ReserveFen'];
     final daily = _config['DailyFen'];
@@ -219,6 +222,7 @@ class _JobsBodyState extends State<_JobsBody> {
   }
 
   String get _terms =>
+      '执行方式 ${_config['Transport'] == 'ssh' ? 'SSH' : '腾讯云 TAT'}\n'
       '${_config['Zone']} · ${_config['InstanceType']}\n'
       '镜像 ${_config['ImageID']}\n'
       '竞价上限 ¥${_config['MaxPrice']}/小时 · 运行 ${_config['Minutes']} 分钟';
@@ -263,6 +267,7 @@ class _JobsBodyState extends State<_JobsBody> {
           const [
             'Enabled',
             'Admin',
+            'Transport',
             'Zone',
             'InstanceType',
             'ImageID',
@@ -312,7 +317,7 @@ class _JobsBodyState extends State<_JobsBody> {
     final retry = item['Status'] == 'attention';
     final id = _text(item['ID']);
     if (_busy ||
-        !_allowed ||
+        !_canManage ||
         id.isEmpty ||
         (!retry && !_cancelable.contains(item['Status'])))
       return;
@@ -324,12 +329,12 @@ class _JobsBodyState extends State<_JobsBody> {
         '任务 $id\n${retry ? '只重试回收，不会重新运行命令。' : '已产生的费用仍需支付，请继续核对回收状态。'}',
         retry ? '确认回收' : '确认取消',
       );
-      if (!mounted || !ok || !_allowed) return;
+      if (!mounted || !ok || !_canManage) return;
       final result = await _bridge.api(retry ? 'jobs/retry' : 'jobs/cancel', {
         'ID': id,
       });
       if (!mounted) return;
-      if (!retry && (result is! Json || result['ok'] != true))
+      if (result is! Json || result['ok'] != true)
         throw const FormatException();
       _bridge.notify('请求已提交，请核对回收状态。');
     } catch (error) {
@@ -412,7 +417,7 @@ class _JobsBodyState extends State<_JobsBody> {
         const Text('仅在腾讯云竞价实例执行，NAS 不运行命令。'),
         const SizedBox(height: 16),
         if (_loading) const LinearProgressIndicator(),
-        if (_config.isNotEmpty && _config['Admin'] == true) _budget(context),
+        if (_canManage) _budget(context),
         if (_error != null || blocked != null && !_loading)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -568,7 +573,7 @@ class _JobsBodyState extends State<_JobsBody> {
             ),
             if (retry || _cancelable.contains(status))
               OutlinedButton(
-                onPressed: _busy || !_allowed || id.isEmpty
+                onPressed: _busy || !_canManage || id.isEmpty
                     ? null
                     : () => _manage(item),
                 child: Text(retry ? '再次回收' : '取消任务'),

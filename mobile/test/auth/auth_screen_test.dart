@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../lib/bridge.dart';
@@ -250,6 +249,7 @@ void main() {
     bridge.respond = () async => {'ok': false};
     await _tap(tester, _primary);
     expect(bridge.events, ['login', 'login']);
+    expect(bridge.bodies.last['Password'], 'a$_password');
     bridge.respond = null;
     await _tap(tester, _primary);
     expect(bridge.events, [
@@ -259,6 +259,32 @@ void main() {
       'refresh',
       'navigate/chat',
     ]);
+  });
+
+  testWidgets('掩码密码整段替换时保留完整的表情、光标与确认密码', (tester) async {
+    tester.platformDispatcher.brieflyShowPasswordTestValue = true;
+    addTearDown(tester.platformDispatcher.resetBrieflyShowPassword);
+    final bridge = _Bridge(mode: 'open');
+    await _mount(tester, bridge);
+    await _tap(tester, find.text('注册新账号'));
+    await _enter(tester, 0, '新用户');
+    for (final index in [1, 2]) {
+      await _enter(tester, index, 'a' * (_password.length - 1));
+      final controller = _field(tester, index).controller!;
+      // Either half of an emoji may occupy the previous selection offset.
+      controller.selection = TextSelection.collapsed(offset: index - 1);
+      await tester.pump();
+      await _enter(tester, index, _password);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(controller.text, _password);
+      expect(controller.selection.baseOffset, _password.length);
+      expect(_field(tester, index).obscureText, isTrue);
+      expect(_field(tester, index).showCursor, isTrue);
+    }
+    await _tap(tester, _primary);
+    expect(bridge.bodies.single['Password'], _password);
+    expect(bridge.events, ['register', 'refresh', 'navigate/chat']);
   });
 
   testWidgets('连点和请求中切换均受保护，完成刷新前不跳转', (tester) async {

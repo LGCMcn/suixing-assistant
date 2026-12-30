@@ -3,6 +3,7 @@ package tencent
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"regexp"
 	"strings"
 )
@@ -10,10 +11,13 @@ import (
 const cvmSpot = "SPOTPAID"
 
 var (
-	cvmToken = regexp.MustCompile("^[0-9a-fA-F]{24}$")
-	cvmPrice = regexp.MustCompile("^[0-9]+([.][0-9]+)?$")
-	cvmID    = regexp.MustCompile("^ins-[a-z0-9]+$")
+	cvmToken    = regexp.MustCompile("^[0-9a-fA-F]{24}$")
+	cvmPrice    = regexp.MustCompile("^[0-9]+([.][0-9]+)?$")
+	cvmID       = regexp.MustCompile("^ins-[a-z0-9]+$")
+	cvmSSHKeyID = regexp.MustCompile("^skey-[a-z0-9]{1,32}$")
 )
+
+func ValidSSHKeyID(id string) bool { return cvmSSHKeyID.MatchString(id) }
 
 // Launch requests one private spot instance. The caller binds API to the plan's
 // region and persists the same random token before making the request.
@@ -54,6 +58,16 @@ func Launch(ctx context.Context, api API, p Plan) (string, error) {
 		"DisableApiTermination": false,
 		"DryRun":                false,
 	}
+	switch p.Transport {
+	case "", "tat":
+	case "ssh":
+		if !ValidSSHKeyID(p.SSHKeyID) {
+			return "", errors.New("CVM 登录密钥 ID 无效")
+		}
+		params["LoginSettings"] = map[string]any{"KeyIds": []string{p.SSHKeyID}}
+	default:
+		return "", errors.New("CVM 执行方式无效")
+	}
 	var out struct{ InstanceIdSet []string }
 	if err := api.Call(ctx, "cvm", "RunInstances", params, &out); err != nil {
 		return "", err
@@ -66,32 +80,85 @@ func Launch(ctx context.Context, api API, p Plan) (string, error) {
 
 type cvmPage struct {
 	TotalCount  *int
-	InstanceSet []struct {
-		InstanceId, InstanceName, InstanceState, InstanceChargeType string
-	}
+	InstanceSet []cvmInstance
+}
+
+type cvmInstance struct {
+	InstanceId, InstanceName, InstanceState, InstanceChargeType            string
+	ImageId, InstanceType                                                  string
+	Placement                                                              struct{ Zone string }
+	VirtualPrivateCloud                                                    struct{ VpcId, SubnetId string }
+	SecurityGroupIds, PrivateIpAddresses, PublicIpAddresses, IPv6Addresses []string
+	LoginSettings                                                          struct{ KeyIds []string }
 }
 
 // State returns MISSING only for a successful lookup with no instances.
 func State(ctx context.Context, api API, id string) (string, error) {
+	vm, err := describeInstance(ctx, api, id)
+	return vm.InstanceState, err
+}
+
+func describeInstance(ctx context.Context, api API, id string) (cvmInstance, error) {
 	if !cvmID.MatchString(id) {
-		return "", errors.New("CVM 实例 ID 无效")
+		return cvmInstance{}, errors.New("CVM 实例 ID 无效")
 	}
 	var page cvmPage
 	params := map[string]any{"InstanceIds": []string{id}}
 	if err := api.Call(ctx, "cvm", "DescribeInstances", params, &page); err != nil {
-		return "", err
+		return cvmInstance{}, err
 	}
 	n := len(page.InstanceSet)
 	if (page.TotalCount == nil && page.InstanceSet == nil) || (page.TotalCount != nil && *page.TotalCount != n) {
-		return "", errors.New("CVM 实例状态响应不完整")
+		return cvmInstance{}, errors.New("CVM 实例状态响应不完整")
 	}
 	if n == 0 {
-		return "MISSING", nil
+		return cvmInstance{InstanceState: "MISSING"}, nil
 	}
-	if n != 1 || page.InstanceSet[0].InstanceId != id || strings.TrimSpace(page.InstanceSet[0].InstanceState) == "" {
-		return "", errors.New("CVM 实例 ID 或状态不匹配")
+	if n != 1 || page.InstanceSet[0].InstanceId != id || strings.TrimSpace(page.InstanceSet[0].InstanceState) == "" || page.InstanceSet[0].InstanceState == "MISSING" {
+		return cvmInstance{}, errors.New("CVM 实例 ID 或状态不匹配")
 	}
-	return page.InstanceSet[0].InstanceState, nil
+	return page.InstanceSet[0], nil
+}
+
+// Recovery must still work after login credentials have been unmounted or
+// network settings have changed. Only the purchase identity authorizes deletion.
+var ErrNotOwned = errors.New("CVM 实例与购机记录不符")
+
+func ownedInstance(ctx context.Context, api API, id string, p Plan) (cvmInstance, error) {
+	vm, err := describeInstance(ctx, api, id)
+	if err != nil || vm.InstanceState == "MISSING" {
+		return vm, err
+	}
+	if !cvmToken.MatchString(p.Token) || vm.InstanceName != p.Token || vm.InstanceChargeType != cvmSpot {
+		return cvmInstance{}, ErrNotOwned
+	}
+	return vm, nil
+}
+
+func OwnedState(ctx context.Context, api API, id string, p Plan) (string, error) {
+	vm, err := ownedInstance(ctx, api, id, p)
+	return vm.InstanceState, err
+}
+
+// SSHAddress accepts only the sole private IPv4 of this job's running CVM.
+func SSHAddress(ctx context.Context, api API, id string, p Plan) (netip.Addr, error) {
+	vm, err := ownedInstance(ctx, api, id, p)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	if p.Transport != "ssh" || !ValidSSHKeyID(p.SSHKeyID) || vm.InstanceState != "RUNNING" ||
+		vm.Placement.Zone != p.Zone || vm.ImageId != p.ImageID || vm.InstanceType != p.InstanceType ||
+		vm.VirtualPrivateCloud.VpcId != p.VpcID || vm.VirtualPrivateCloud.SubnetId != p.SubnetID ||
+		len(vm.SecurityGroupIds) != 1 || vm.SecurityGroupIds[0] != p.SecurityGroupID ||
+		len(vm.LoginSettings.KeyIds) != 1 || vm.LoginSettings.KeyIds[0] != p.SSHKeyID ||
+		len(vm.PublicIpAddresses) != 0 || len(vm.IPv6Addresses) != 0 || len(vm.PrivateIpAddresses) != 1 {
+		return netip.Addr{}, errors.New("CVM 实例或私网配置无法确认")
+	}
+	ip, err := netip.ParseAddr(vm.PrivateIpAddresses[0])
+	if err != nil || !ip.Is4() || !ip.IsPrivate() {
+		return netip.Addr{}, errors.New("CVM 私网地址无效")
+	}
+	return ip, nil
 }
 
 // Destroy submits termination for one controller-verified ID. A nil error

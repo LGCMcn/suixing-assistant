@@ -113,7 +113,9 @@ class _AuthFormState extends State<_AuthForm> {
     final visible = confirm ? _showConfirmation : _showPassword;
     final label = confirm ? '确认密码' : '密码';
     final last = !_creating || (confirm && widget.mode.codeLabel == null);
-    return TextFormField(
+    return SecretInput((showCursor, formatters) => TextFormField(
+      showCursor: visible || showCursor,
+      inputFormatters: visible ? null : formatters,
       controller: confirm ? null : _password,
       focusNode: confirm ? _confirmFocus : null,
       enabled: !widget.busy,
@@ -150,7 +152,7 @@ class _AuthFormState extends State<_AuthForm> {
         ),
       ),
       validator: confirm ? _validateConfirmation : _validatePassword,
-    );
+    ));
   }
 
   @override
@@ -188,7 +190,9 @@ class _AuthFormState extends State<_AuthForm> {
             ],
             if (widget.mode.codeLabel != null) ...[
               const SizedBox(height: 18),
-              TextFormField(
+              SecretInput((showCursor, formatters) => TextFormField(
+                showCursor: showCursor,
+                inputFormatters: formatters,
                 controller: _code,
                 focusNode: _codeFocus,
                 enabled: !widget.busy,
@@ -202,7 +206,7 @@ class _AuthFormState extends State<_AuthForm> {
                 validator: _validateCode,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _submit(),
-              ),
+              )),
             ],
             const SizedBox(height: 22),
             _SubmitButton(

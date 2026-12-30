@@ -102,6 +102,16 @@ func Run(ctx context.Context, api API, id, command string, seconds int) (string,
 // Result polls once. Only a task bound to both IDs can supply output.
 // A terminal task failure is reported as done=true, ok=false.
 func Result(ctx context.Context, api API, id, invocation string) (done bool, ok bool, output string, err error) {
+	return taskResult(ctx, api, id, invocation, false)
+}
+
+// HostKeyResult requires complete bootstrap output. Normal command output
+// may be a bounded prefix, but a partial trust anchor must never be accepted.
+func HostKeyResult(ctx context.Context, api API, id, invocation string) (done bool, ok bool, output string, err error) {
+	return taskResult(ctx, api, id, invocation, true)
+}
+
+func taskResult(ctx context.Context, api API, id, invocation string, hostKey bool) (done bool, ok bool, output string, err error) {
 	if err := tatCheck(ctx, api, id); err != nil {
 		return false, false, "", err
 	}
@@ -124,6 +134,7 @@ func Result(ctx context.Context, api API, id, invocation string) (done bool, ok 
 			TaskResult   struct {
 				ExitCode *int
 				Output   string
+				Dropped  int64
 			}
 		}
 	}
@@ -153,6 +164,9 @@ func Result(ctx context.Context, api API, id, invocation string) (done bool, ok 
 		ok = false
 	default:
 		return false, false, "", errors.New("TAT 任务状态未知")
+	}
+	if hostKey && (task.TaskResult.Dropped != 0 || len(task.TaskResult.Output) > base64.StdEncoding.EncodedLen(1024)) {
+		return true, false, "", errors.New("TAT 主机公钥输出不完整或过长")
 	}
 	output, err = tatOutput(task.TaskResult.Output)
 	return true, ok && err == nil, output, err

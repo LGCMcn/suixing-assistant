@@ -190,19 +190,19 @@
       dialog.showModal();
     }
 
-    async function read(item, download) {
-      const request = download ? null : ++previewVersion;
+    async function read(item) {
       const { Name, Data } = await api('files/read', { ID: item.ID });
-      // An older preview must never replace a newer editor or another account's view.
-      if (signal.aborted || (!download && request !== previewVersion)) return;
       if (typeof Data !== 'string' || Data.length > Math.ceil(fileLimit / 3) * 4) {
         throw new Error('附件数据无效。');
       }
       const bytes = Uint8Array.from(atob(Data), c => c.charCodeAt(0));
       if (bytes.length > fileLimit) throw new Error('附件超过 20 KiB。');
-      if (!download) return preview(Name, bytes);
+      return { name: Name, bytes };
+    }
+
+    function downloadFile(name, bytes) {
       const link = node('a');
-      link.download = Name.replace(/[\\/\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_') || '附件';
+      link.download = name.replace(/[\\/\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_') || '附件';
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
       link.href = url;
       urls.set(url, setTimeout(() => release(url), 30000));
@@ -242,14 +242,25 @@
         }, 'lib-delete');
         const controls = memory
           ? [button('编辑', () => edit(item)), ...textActions(item.Text)]
-          : [button('预览', () => openFile(false)), button('下载', () => openFile(true))];
-        async function openFile(download) {
+          : [button('预览', el => openFile(el, false)), button('下载', el => openFile(el, true))];
+        async function openFile(trigger, download) {
+          const request = download ? null : ++previewVersion;
+          let file;
           for (const el of [del, ...controls]) el.disabled = true;
           try {
-            await read(item, download);
+            file = await read(item);
           } finally {
             for (const el of [del, ...controls]) el.disabled = false;
+            // showModal records the active element for both Escape and close.
+            // A disabled trigger loses focus while the file is being read.
+            if (!signal.aborted && trigger.isConnected && document.activeElement === document.body) {
+              trigger.focus({ preventScroll: true });
+            }
           }
+          if (signal.aborted || !trigger.isConnected) return;
+          if (download) return downloadFile(file.name, file.bytes);
+          // A delayed preview must not replace another dialog or a newer request.
+          if (request === previewVersion) preview(file.name, file.bytes);
         }
         row.append(content, meta, actions(del, ...controls));
         return row;

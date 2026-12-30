@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -280,6 +281,7 @@ func e2eStart(t *testing.T) (*e2eClient, *e2eClient) {
 	t.Setenv("DATA_DIR", data)
 	t.Setenv("KEY_DIR", keysDir)
 	t.Setenv("PUBLIC_ORIGIN", s.origin)
+	t.Setenv("SUI_CVM_ENABLED", "0")
 	var endpoints []string
 	for p := range e2ePaths {
 		endpoints = append(endpoints, e2eEndpoint(p))
@@ -295,6 +297,20 @@ func e2eStart(t *testing.T) (*e2eClient, *e2eClient) {
 		}
 	})
 	a.client.Transport = s.up
+	// The real APK is not a repository artifact. Serve known bytes through
+	// the production endpoint so both browsers also exercise its headers.
+	apkPath := filepath.Join(root, "suixing.apk")
+	apkData := []byte("PK\x03\x04offline-android-payload")
+	if err := os.WriteFile(apkPath, apkData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(apkPath+".sha256", []byte(fmt.Sprintf("%x", sha256.Sum256(apkData))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.android, err = loadAndroid(apkPath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv.Config.Handler = a.handler()
 	srv.Start()
 	t.Cleanup(srv.Close)
@@ -684,7 +700,18 @@ func TestE2EChat(t *testing.T) {
 }
 
 func TestE2EProbe(t *testing.T) { e2eBrowsers(t, "probe") }
-func TestE2EWeb(t *testing.T)   { e2eBrowsers(t, "web") }
+
+func TestE2EWeb(t *testing.T) {
+	// A valid fictitious plan keeps missing configuration from masking an enabled switch.
+	for name, value := range map[string]string{
+		"ZONE": "zz-offline-1", "TYPE": "TEST.SMALL", "IMAGE": "img-offline",
+		"VPC": "vpc-offline", "SUBNET": "subnet-offline", "SG": "sg-offline",
+		"MAX_PRICE": "0.20", "MINUTES": "5", "RESERVE_FEN": "25", "DAILY_FEN": "100",
+	} {
+		t.Setenv("SUI_CVM_"+name, value)
+	}
+	e2eBrowsers(t, "web")
+}
 
 func e2eBrowsers(t *testing.T, mode string) {
 	for _, device := range []string{"desktop", "phone"} {
@@ -727,7 +754,9 @@ func e2eBrowsers(t *testing.T, mode string) {
 			resumed := false
 			for scan.Scan() {
 				switch s := scan.Text(); s {
-				case "assets", "login", "configure", "discover", "select", "send", "history", "stop", "offline", "restore", "logout", "isolation", "screenshot", "done":
+				case "assets", "login", "configure", "discover", "select", "send", "history", "stop", "offline", "restore",
+					"memory", "upload", "library-read", "download", "library-isolation", "jobs", "tasks",
+					"logout", "isolation", "screenshot", "done":
 					stage = s
 				case "resume":
 					if !resumed {

@@ -104,7 +104,7 @@
     if (!response.ok) {
       const message = typeof result?.error === 'string' ? result.error : '请求失败，请稍后再试。';
       if (response.status === 401 && state?.User) {
-        showAuth({ Setup: false, Mode: state.Mode }, '登录已过期，请重新登录。');
+        showAuth({ Setup: false, Mode: state.Mode, Android: state.Android }, '登录已过期，请重新登录。');
       }
       throw failure(response.status, message);
     }
@@ -171,10 +171,18 @@
     $('auth-status').hidden = true;
   }
 
+  function showInstaller(box, pkg) {
+    box.hidden = !(Number.isSafeInteger(pkg?.Size) && pkg.Size > 0 && /^[a-f0-9]{64}$/.test(pkg.SHA256));
+    if (box.hidden) return;
+    box.querySelector('a').textContent = `下载 Android 安装包 · ${(pkg.Size / 1048576).toFixed(1)} MB`;
+    box.querySelector('small').textContent = `安装后填写服务地址 ${location.origin}。SHA-256 ${pkg.SHA256}`;
+  }
+
   function showAuth(data, message = '') {
     begin('auth');
     resetAccount();
     state = data;
+    showInstaller($('install-auth'), data.Android);
     setAuthMode(data.Setup ? 'setup' : 'login');
     $('auth-status').textContent = message;
     $('auth-status').hidden = !message;
@@ -319,6 +327,7 @@
 
   function showAccount(data) {
     state = data;
+    showInstaller($('install-account'), data.Android);
     const user = data.User;
     $('who').textContent = user.Name;
     $('role').textContent = user.Admin ? '管理员' : '普通账号';

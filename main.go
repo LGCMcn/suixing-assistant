@@ -37,6 +37,7 @@ import (
 var web embed.FS
 
 type app struct {
+	android   *androidDownload
 	db        *sql.DB
 	aead      cipher.AEAD
 	setupFile string
@@ -453,6 +454,9 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) any {
 		var n int
 		check(a.db.QueryRow("SELECT registration,(SELECT count(*) FROM users) FROM config").Scan(&mode, &n))
 		data := obj{"Setup": n == 0, "Mode": mode, "User": u, "Providers": providers}
+		if a.android != nil {
+			data["Android"] = a.android
+		}
 		if u != nil {
 			data["Profiles"] = a.list(u.ID)
 		}
@@ -532,6 +536,10 @@ func (a *app) handler() http.Handler {
 			http.Error(w, "访问地址与 PUBLIC_ORIGIN 不一致", 403)
 			return
 		}
+		if r.URL.Path == "/download/suixing.apk" {
+			a.android.serve(w, r)
+			return
+		}
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			// The OS MIME database is not consistent for this extension.
 			if r.URL.Path == "/manifest.webmanifest" {
@@ -581,6 +589,9 @@ func main() {
 		log.Fatal(e)
 	}
 	defer a.db.Close()
+	if a.android, e = loadAndroid("/opt/suixing/suixing.apk"); e != nil {
+		log.Fatal("无法校验 Android 安装包")
+	}
 	if e = a.resumeJobs(); e != nil {
 		log.Fatal("无法恢复任务记录")
 	}

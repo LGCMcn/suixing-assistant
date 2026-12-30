@@ -21,6 +21,8 @@ type jobRuntime struct {
 	sync.Mutex
 	active   map[string]context.CancelFunc
 	connect  func(string, string, string) tc.API
+	enabled  func() bool
+	dialSSH  sshDialer
 	interval time.Duration
 }
 type cloudJob struct {
@@ -30,6 +32,7 @@ type cloudJob struct {
 	owner                                                     int64
 	plan                                                      tc.Plan
 	api                                                       tc.API
+	ssh                                                       *sshLogin
 }
 type startJob struct {
 	ProfileID, Command, RequestID string
@@ -42,6 +45,8 @@ const liveJobs = "status NOT IN ('done','failed','canceled')"
 func (a *app) initJobs() error {
 	a.jobs.active = map[string]context.CancelFunc{}
 	a.jobs.connect = tc.New
+	a.jobs.enabled = cloudEnabled
+	a.jobs.dialSSH = dialPrivateSSH
 	a.jobs.interval = 4 * time.Second
 	_, err := a.db.Exec(`CREATE TABLE IF NOT EXISTS cloud_jobs(
  id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES users(id), profile TEXT NOT NULL,
@@ -83,13 +88,19 @@ func cloudEnabled() bool { return os.Getenv("SUI_CVM_ENABLED") == "1" }
 func (a *app) jobsAPI(r *http.Request, u *user, path string) any {
 	if path == "jobs/config" {
 		body[struct{}](r)
+		transport := jobTransport()
 		if !u.Admin {
-			return obj{"Enabled": false, "Admin": false}
+			return obj{"Enabled": false, "Admin": false, "Transport": transport}
 		}
 		p, res, daily, err := tc.Config("")
+		enabled := a.jobs.enabled() && err == nil
+		if enabled {
+			_, err = prepareTransport(&p, transport)
+			enabled = err == nil
+		}
 		used, e := a.jobUsed(u.ID)
 		check(e)
-		return obj{"Enabled": cloudEnabled() && err == nil, "Admin": true, "Zone": p.Zone, "InstanceType": p.InstanceType, "ImageID": p.ImageID, "MaxPrice": p.MaxPrice, "Minutes": p.Minutes, "ReserveFen": res, "DailyFen": daily, "UsedFen": used}
+		return obj{"Enabled": enabled, "Admin": true, "Transport": transport, "Zone": p.Zone, "InstanceType": p.InstanceType, "ImageID": p.ImageID, "MaxPrice": p.MaxPrice, "Minutes": p.Minutes, "ReserveFen": res, "DailyFen": daily, "UsedFen": used}
 	}
 	if path == "jobs/list" {
 		body[struct{}](r)
@@ -128,7 +139,7 @@ func (a *app) jobsAPI(r *http.Request, u *user, path string) any {
 			if !errors.Is(e, sql.ErrNoRows) {
 				check(e)
 			}
-			if !cloudEnabled() {
+			if !a.jobs.enabled() {
 				deny(403, "管理员尚未启用云任务")
 			}
 			plan, res, daily, err := tc.Config("")
@@ -140,11 +151,15 @@ func (a *app) jobsAPI(r *http.Request, u *user, path string) any {
 			if busy != 0 {
 				deny(409, "已有任务正在处理或等待回收")
 			}
+			login, err := prepareTransport(&plan, jobTransport())
+			if err != nil {
+				deny(409, "请检查服务器云任务执行方式和 SSH 配置")
+			}
 			var nonce [12]byte
 			_, err = rand.Read(nonce[:])
 			check(err)
 			plan.Token = hex.EncodeToString(nonce[:])
-			j = &cloudJob{ID: token(16), owner: u.ID, ProfileID: v.ProfileID, Command: v.Command, plan: plan, ReserveFen: res, Created: now(), Status: "queued"}
+			j = &cloudJob{ID: token(16), owner: u.ID, ProfileID: v.ProfileID, Command: v.Command, plan: plan, ssh: login, ReserveFen: res, Created: now(), Status: "queued"}
 			a.bindCloud(j, tx)
 			raw, err := json.Marshal(plan)
 			check(err)
@@ -262,6 +277,9 @@ func (a *app) executeCloud(ctx context.Context, j *cloudJob) (string, string) {
 			return "failed", "云实例或 TAT 未就绪"
 		}
 	}
+	if j.plan.Transport == "ssh" {
+		return a.executeSSH(ctx, j)
+	}
 	if a.recordJob(j, "running", "") != nil {
 		return "failed", "存储异常，停止执行"
 	}
@@ -303,6 +321,9 @@ func (a *app) reclaimCloud(j *cloudJob) bool {
 		if j.InstanceID == "" {
 			return false
 		}
+	}
+	if j.plan.Transport == "ssh" {
+		return a.reclaimSSH(ctx, j)
 	}
 	id := j.InstanceID
 	for i := 0; ctx.Err() == nil; i++ {

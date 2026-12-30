@@ -34,6 +34,10 @@
    <button class="primary" id="submit-auth">登录</button>
   </form>
   <button id="alternate" class="text" type="button"></button>
+  <div class="android-install" id="install-auth" hidden>
+   <a href="/download/suixing.apk" download="suixing.apk">下载 Android 安装包</a>
+   <small></small>
+  </div>
  </div>
 </section>
 <div id="app" hidden>
@@ -68,7 +72,12 @@
    <div class="hint" id="foot"></div>
   </div>
   <div id="account" hidden>
-   <small>个人设置</small><h1>我的账号</h1><p>修改密码会让所有已登录设备退出。</p>
+   <small>个人设置</small><h1>我的账号</h1>
+   <div class="android-install" id="install-account" hidden>
+    <a href="/download/suixing.apk" download="suixing.apk">下载 Android 安装包</a>
+    <small></small>
+   </div>
+   <p>修改密码会让所有已登录设备退出。</p>
    <form class="card" id="change-password">
     <label>原密码<input type="password" id="old" required autocomplete="current-password"></label>
     <label>新密码<input type="password" id="next" required minlength="12" autocomplete="new-password" placeholder="至少 12 个字符"></label>
