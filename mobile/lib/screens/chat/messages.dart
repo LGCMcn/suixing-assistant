@@ -56,7 +56,8 @@ class _Welcome extends StatelessWidget {
 }
 
 class _Messages extends StatelessWidget {
-  const _Messages({super.key, required this.turns, required this.stopping});
+  const _Messages({super.key, required this.turns, required this.stopping, this.review});
+  final ValueChanged<String>? review;
 
   final List<_Turn> turns;
   final bool stopping;
@@ -107,6 +108,13 @@ class _Messages extends StatelessWidget {
               if (turn.answer.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 SelectableText(turn.answer, style: prose),
+                if (review != null && turn.status == 'done')
+                  for (final snippet in shellExamples(turn.answer).indexed)
+                    OutlinedButton.icon(
+                      onPressed: () => review!(snippet.$2),
+                      icon: const Icon(Icons.cloud_outlined),
+                      label: Text('审核第 ${snippet.$1 + 1} 段云命令'),
+                    ),
               ],
               if (turn.status != 'done' || turn.issue.isNotEmpty)
                 Padding(

@@ -63,14 +63,14 @@ class _SuiXingAppState extends State<SuiXingApp> {
     if (mounted) _show(_session.signedIn ? 'chat' : 'auth');
   }
 
-  void _show(String page) {
+  void _show(String page, {String draft = ''}) {
     if (!mounted) return;
     FocusManager.instance.primaryFocus?.unfocus();
     _messenger = GlobalKey<ScaffoldMessengerState>();
     setState(() {
       _generation++;
       _page = page;
-      _bridge = _PageBridge(this);
+      _bridge = _PageBridge(this, draft);
     });
   }
 
@@ -248,8 +248,31 @@ class _SuiXingAppState extends State<SuiXingApp> {
 
 /// A disposed screen must not send a delayed poll using a new account's
 /// credentials or navigate away from the current page.
-class _PageBridge implements AppBridge {
-  _PageBridge(this._app);
+class _PageBridge implements AppBridge, DraftBridge {
+  _PageBridge(this._app, this._draft);
+  String _draft;
+  @override
+  String takeDraft() {
+    final text = _active ? _draft : '';
+    _draft = '';
+    return text;
+  }
+  @override
+  void openDraft(String page, String text) {
+    if (!_active || !_app._session.signedIn) return;
+    if (page == 'jobs') {
+      if (state['User']?['Admin'] != true) return;
+    } else if (page == 'chat') {
+      final profiles = (state['Profiles'] as List? ?? []).whereType<Json>();
+      if (!profiles.any((p) => p['CanList'] == true && (p['Models'] as List?)?.isNotEmpty == true)) {
+        notify('请先在连接设置中配置可用模型。');
+        return;
+      }
+    } else {
+      return;
+    }
+    _app._show(page, draft: text);
+  }
 
   final _SuiXingAppState _app;
   bool get _active => _app.mounted && identical(_app._bridge, this);

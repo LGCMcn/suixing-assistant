@@ -80,6 +80,11 @@ class _ChatSessionState extends State<_ChatSession> with WidgetsBindingObserver 
   void initState() {
     super.initState();
     _model = _preferred?.model;
+    final draft = _bridge.consumeDraft();
+    if (draft.isNotEmpty) {
+      _model ??= _choices.firstOrNull?.model;
+      _input.text = draft;
+    }
     final binding = WidgetsBinding.instance;
     binding.addObserver(this);
     _foreground = binding.lifecycleState == null ||
@@ -420,7 +425,9 @@ class _ChatSessionState extends State<_ChatSession> with WidgetsBindingObserver 
 
   Widget _content(_Choice? choice, bool hasModels) {
     if (_turns.isNotEmpty) {
-      return _Messages(key: ValueKey(_selection), turns: _turns, stopping: _stopping);
+      return _Messages(key: ValueKey(_selection), turns: _turns, stopping: _stopping,
+        review: _bridge.state['User']?['Admin'] == true && _bridge is DraftBridge
+            ? (script) => _bridge.composeDraft('jobs',script) : null);
     }
     if (_id.isNotEmpty) {
       return Center(child: Text(_reading ? '正在读取对话…' : '暂无消息'));

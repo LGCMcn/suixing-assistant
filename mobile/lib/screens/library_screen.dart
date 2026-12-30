@@ -423,6 +423,12 @@ class _LibraryState extends State<_Library> {
               icon: const Icon(Icons.copy),
               label: const Text('复制内容'),
             ),
+            if (widget.bridge is DraftBridge)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => widget.bridge.composeDraft('chat', _preview),
+                icon: const Icon(Icons.chat_outlined),
+                label: const Text('带入对话草稿'),
+              ),
             TextButton.icon(
               onPressed: _busy ? null : () => _delete(item),
               icon: const Icon(Icons.delete_outline),

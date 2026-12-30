@@ -98,6 +98,7 @@ class _JobsBodyState extends State<_JobsBody> {
   @override
   void initState() {
     super.initState();
+    _command.text = _bridge.consumeDraft();
     _load();
   }
 
@@ -557,6 +558,12 @@ class _JobsBodyState extends State<_JobsBody> {
                   output.isEmpty ? '暂无输出' : output,
                   style: const TextStyle(fontFamily: 'monospace'),
                 ),
+                if (output.isNotEmpty && _bridge is DraftBridge)
+                  OutlinedButton.icon(
+                    onPressed: () => _bridge.composeDraft('chat',analysisDraft(output)),
+                    icon: const Icon(Icons.chat_outlined),
+                    label: const Text('带回对话分析'),
+                  ),
               ],
             ),
             if (retry || _cancelable.contains(status))
