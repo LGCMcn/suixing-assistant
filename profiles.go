@@ -153,6 +153,11 @@ func (a *app) save(owner int64, v update) string {
 		var enc []byte
 		if editing {
 			old, enc = readProfile(tx.QueryRow(profileSelect+" AND p.id=?", owner, p.ID))
+			var live int
+			check(tx.QueryRow("SELECT count(*) FROM cloud_jobs WHERE owner=? AND profile=? AND "+liveJobs, owner, p.ID).Scan(&live))
+			if live > 0 {
+				deny(409, "该连接仍用于云机回收，暂时无法修改")
+			}
 			if p.Provider != old.Provider {
 				deny(400, "切换服务商请新建连接")
 			}
@@ -255,11 +260,16 @@ func (a *app) profiles(r *http.Request, u *user, path string) any {
 		})
 	case "profiles/delete":
 		v := body[struct{ ID string }](r)
-		res, e := a.db.Exec("DELETE FROM profiles WHERE owner=? AND id=?", u.ID, v.ID)
+		res, e := a.db.Exec("DELETE FROM profiles WHERE owner=? AND id=? AND NOT EXISTS(SELECT 1 FROM cloud_jobs WHERE owner=? AND profile=? AND "+liveJobs+")", u.ID, v.ID, u.ID, v.ID)
 		check(e)
 		n, e := res.RowsAffected()
 		check(e)
 		if n == 0 {
+			var live int
+			check(a.db.QueryRow("SELECT count(*) FROM cloud_jobs WHERE owner=? AND profile=? AND "+liveJobs, u.ID, v.ID).Scan(&live))
+			if live > 0 {
+				deny(409, "该连接仍用于云机回收，暂时无法删除")
+			}
 			deny(404, "连接不存在")
 		}
 	case "profiles/models":

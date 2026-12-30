@@ -1,0 +1,38 @@
+services:
+  app:
+    build:
+      context: .
+    environment:
+      PORT: "9000"
+      DATA_DIR: /var/lib/suixing/data
+      KEY_DIR: /var/lib/suixing/private
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-http://127.0.0.1:8080}"
+      SUI_CVM_ENABLED: "${SUI_CVM_ENABLED:-}"
+      SUI_CVM_ZONE: "${SUI_CVM_ZONE:-}"
+      SUI_CVM_TYPE: "${SUI_CVM_TYPE:-}"
+      SUI_CVM_IMAGE: "${SUI_CVM_IMAGE:-}"
+      SUI_CVM_VPC: "${SUI_CVM_VPC:-}"
+      SUI_CVM_SUBNET: "${SUI_CVM_SUBNET:-}"
+      SUI_CVM_SG: "${SUI_CVM_SG:-}"
+      SUI_CVM_MAX_PRICE: "${SUI_CVM_MAX_PRICE:-}"
+      SUI_CVM_MINUTES: "${SUI_CVM_MINUTES:-}"
+      SUI_CVM_RESERVE_FEN: "${SUI_CVM_RESERVE_FEN:-}"
+      SUI_CVM_DAILY_FEN: "${SUI_CVM_DAILY_FEN:-}"
+      MODEL_ALLOWLIST: "${MODEL_ALLOWLIST:-}"
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=0700,uid=10001,gid=10001
+    volumes:
+      - data:/var/lib/suixing/data
+      - private:/var/lib/suixing/private
+    restart: unless-stopped
+    stop_grace_period: 40s
+
+volumes:
+  data: {}
+  private: {}

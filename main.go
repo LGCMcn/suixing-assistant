@@ -29,6 +29,8 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
 	"golang.org/x/crypto/argon2"
+
+	"personal.assistant/settings/internal/modelapi"
 )
 
 //go:embed web/*
@@ -40,6 +42,9 @@ type app struct {
 	setupFile string
 	origin    string
 	client    *http.Client
+	generate  modelapi.Generator
+	chats     chatRuntime
+	jobs      jobRuntime
 	mu        sync.Mutex
 	slots     chan struct{}
 	rate      map[string][]int64
@@ -173,6 +178,12 @@ func openApp(data, keys, origin string) (*app, error) {
 		return nil, errors.New("数据库与主密钥不匹配")
 	}
 	a := &app{db: db, aead: aesgcm, setupFile: filepath.Join(keys, "initialize.txt"), origin: origin, rate: map[string][]int64{}, slots: make(chan struct{}, 2), allowed: map[string]bool{}, client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
+	a.generate = modelapi.Stream
+	for _, init := range []func() error{a.initChat, a.initMemory, a.initFiles, a.initJobBudget, a.initJobs} {
+		if err = init(); err != nil {
+			return nil, err
+		}
+	}
 	for _, item := range strings.Split(os.Getenv("MODEL_ALLOWLIST"), ",") {
 		if s := strings.TrimSpace(item); s != "" {
 			a.allowed[s] = true
@@ -204,11 +215,11 @@ func (a *app) inTx(fn func(*sql.Tx)) {
 func body[T any](r *http.Request) T {
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
-	var v T
-	if d.Decode(&v) != nil || d.Decode(new(any)) != io.EOF {
+	var v *T
+	if d.Decode(&v) != nil || v == nil || d.Decode(new(any)) != io.EOF {
 		deny(400, "请求字段或长度不正确")
 	}
-	return v
+	return *v
 }
 func (a *app) cookie(w http.ResponseWriter, val string, seconds int) {
 	http.SetCookie(w, &http.Cookie{Name: "sui_sid", Value: val, HttpOnly: true, Secure: strings.HasPrefix(a.origin, "https:"), SameSite: http.SameSiteStrictMode, Path: "/", MaxAge: seconds})
@@ -406,6 +417,7 @@ func (a *app) admin(r *http.Request, path string, u *user) any {
 			ID       int64
 			Disabled bool
 		}](r)
+		var active string
 		a.inTx(func(tx *sql.Tx) {
 			res, e := tx.Exec("UPDATE users SET disabled=? WHERE id=? AND admin=0", v.Disabled, v.ID)
 			check(e)
@@ -417,8 +429,12 @@ func (a *app) admin(r *http.Request, path string, u *user) any {
 			if v.Disabled {
 				_, e = tx.Exec("DELETE FROM sessions WHERE owner=?", v.ID)
 				check(e)
+				active = chatActiveTurn(tx, v.ID)
 			}
 		})
+		if active != "" {
+			a.stopChat(v.ID, active)
+		}
 	default:
 		deny(404, "接口不存在")
 	}
@@ -427,6 +443,10 @@ func (a *app) admin(r *http.Request, path string, u *user) any {
 func (a *app) route(w http.ResponseWriter, r *http.Request) any {
 	path := strings.TrimPrefix(r.URL.Path, "/api/")
 	u := a.current(r)
+	switch path {
+	case "state", "logout", "admin/users", "admin/invite", "admin/revoke":
+		body[struct{}](r)
+	}
 	switch path {
 	case "state":
 		var mode string
@@ -452,6 +472,17 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) any {
 	}
 	if strings.HasPrefix(path, "admin/") {
 		return a.admin(r, path, u)
+	}
+	if strings.HasPrefix(path, "chat/") {
+		return a.chat(r, u.ID, path)
+	}
+	switch {
+	case strings.HasPrefix(path, "files/"):
+		return a.filesAPI(r, u, path)
+	case strings.HasPrefix(path, "memory/"):
+		return a.memoryAPI(r, u, path)
+	case strings.HasPrefix(path, "jobs/"):
+		return a.jobsAPI(r, u, path)
 	}
 	if path == "password" {
 		v := body[struct{ Old, New string }](r)
@@ -492,10 +523,20 @@ func (a *app) handler() http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'")
 		if r.Host != strings.SplitN(a.origin, "://", 2)[1] {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				h.Set("Content-Type", "application/json; charset=utf-8")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(obj{"error": "访问地址与 PUBLIC_ORIGIN 不一致"})
+				return
+			}
 			http.Error(w, "访问地址与 PUBLIC_ORIGIN 不一致", 403)
 			return
 		}
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			// The OS MIME database is not consistent for this extension.
+			if r.URL.Path == "/manifest.webmanifest" {
+				h.Set("Content-Type", "application/manifest+json")
+			}
 			static.ServeHTTP(w, r)
 			return
 		}
@@ -540,6 +581,9 @@ func main() {
 		log.Fatal(e)
 	}
 	defer a.db.Close()
+	if e = a.resumeJobs(); e != nil {
+		log.Fatal("无法恢复任务记录")
+	}
 	log.Printf("随行助手已就绪 %s ，仅监听 %s", a.origin, bind)
 	if _, e := os.Stat(a.setupFile); e == nil {
 		log.Printf("首次管理员初始化码仅存放于 %s ，初始化后自动清除", a.setupFile)

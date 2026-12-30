@@ -1,0 +1,34 @@
+{
+  "groups": {
+    "group:suixing-users": ["member@example.com"]
+  },
+  "tagOwners": {
+    "tag:suixing": ["autogroup:admin"]
+  },
+  "acls": [],
+  "grants": [
+    {
+      "src": ["group:suixing-users"],
+      "dst": ["tag:suixing"],
+      "ip": ["tcp:443"]
+    }
+  ],
+  "tests": [
+    {
+      "src": "member@example.com",
+      "proto": "tcp",
+      "accept": ["tag:suixing:443"],
+      "deny": ["tag:suixing:22", "tag:suixing:80", "tag:suixing:8080", "tag:suixing:9000"]
+    },
+    {
+      "src": "member@example.com",
+      "proto": "udp",
+      "deny": ["tag:suixing:443"]
+    },
+    {
+      "src": "outsider@example.com",
+      "proto": "tcp",
+      "deny": ["tag:suixing:443", "tag:suixing:8080", "tag:suixing:9000"]
+    }
+  ]
+}

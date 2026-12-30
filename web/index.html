@@ -1,18 +1,32 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>随行助手 · 账号与连接</title>
+<title>随行助手</title>
+<meta name="theme-color" content="#086959">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/chat.css">
+<link rel="stylesheet" href="/tasks.css">
+<link rel="stylesheet" href="/library.css">
+<link rel="stylesheet" href="/jobs.css">
+<script src="/profiles.js" defer></script>
+<script src="/text.js" defer></script>
+<script src="/chat.js" defer></script>
+<script src="/tasks.js" defer></script>
+<script src="/library.js" defer></script>
+<script src="/jobs.js" defer></script>
 <script src="/app.js" defer></script></head>
 <body>
-<div id="load">正在读取本机服务…</div>
+<div id="load" role="status"><span id="loading">正在读取本机服务…</span> <button type="button" id="retry" hidden>重新加载</button></div>
 <section id="auth" hidden>
  <div class="auth-card">
   <div class="brand"><img width="42" height="42" src="/mark.svg" alt="">随行助手</div>
   <h1 id="auth-title">登录</h1><p id="auth-tip"></p>
-  <form id="sign">
-   <label>用户名<input id="username" name="username" autocomplete="username" required maxlength="40" minlength="2" placeholder="2–40 个字符"></label>
+  <p id="auth-status" role="status" hidden></p>
+  <form id="sign" method="post">
+   <label>用户名<input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required maxlength="40" minlength="2" placeholder="2–40 个字符"></label>
    <label>密码<input id="password" type="password" autocomplete="current-password" required minlength="12" placeholder="至少 12 个字符"></label>
    <label id="confirm-row">确认密码<input id="confirm" type="password" autocomplete="new-password" placeholder="再输入一次密码"></label>
    <label id="code-row"><span id="code-label">邀请码</span><input id="code" type="password" autocomplete="off"></label>
@@ -26,13 +40,24 @@
  <aside>
   <div class="brand"><img width="37" height="37" src="/mark.svg" alt="">随行助手</div>
   <div class="account"><span id="avatar"></span><div><strong id="who"></strong><small id="role"></small></div></div>
-  <nav aria-label="设置导航">
-   <button data-page="model">大模型</button><button data-page="cloud">云服务器</button><button data-page="account">我的账号</button><button data-page="admin" id="admin-nav">账号管理</button>
+  <nav id="menu" aria-label="主导航">
+   <button data-page="chat">对话</button><button data-page="library">资料库</button><button data-page="jobs">云任务</button>
+   <button data-page="tasks" id="tasks-nav" hidden>模拟任务</button>
+   <button data-page="model">大模型</button><button data-page="cloud">云服务器</button><button data-page="account">我的账号</button><button data-page="admin" id="admin-nav" hidden>账号管理</button>
   </nav>
   <button type="button" id="logout">退出登录</button>
  </aside>
- <main>
-  <div id="profiles">
+ <main tabindex="-1">
+  <section id="chat" hidden></section>
+  <section id="library" hidden></section>
+  <section id="jobs" hidden></section>
+  <section id="tasks" hidden></section>
+  <section id="unavailable" class="card" hidden>
+   <h1 id="module-title"></h1><p id="module-message" role="status"></p>
+   <div class="row"><button id="module-settings" type="button" class="primary">设置大模型</button>
+    <button id="module-retry" type="button">重新加载</button></div>
+  </section>
+  <div id="profiles" hidden>
    <div class="heading"><div><small>个人设置</small><h1 id="heading"></h1></div><button class="primary" id="new">＋ 添加连接</button></div>
    <p id="intro"></p>
    <section class="selection"><div><small id="selection-label"></small><strong id="chosen"></strong><span id="chosen-info"></span></div>
@@ -48,20 +73,24 @@
     <label>原密码<input type="password" id="old" required autocomplete="current-password"></label>
     <label>新密码<input type="password" id="next" required minlength="12" autocomplete="new-password" placeholder="至少 12 个字符"></label>
     <label>确认新密码<input type="password" id="repeat" required autocomplete="new-password"></label>
+    <div id="password-error" class="error" role="alert"></div>
     <button class="primary">修改密码并退出</button>
    </form>
   </div>
   <div id="admin" hidden>
-   <small>管理员</small><h1>账号管理</h1><p>管理注册与登录权限。各账号的连接和凭据独立保存。</p>
+   <small>管理员</small><h1>账号管理</h1><p>设置注册方式和账号权限。各账号的凭据独立保存。</p>
    <section class="card">
     <form id="policy"><label>新用户注册<select id="mode"><option value="invite">仅凭邀请码注册</option><option value="closed">关闭注册</option><option value="open">允许自行注册</option></select></label>
      <small>关闭邀请模式会撤销尚未使用的邀请码。开放注册时，所有能访问入口的人都可以注册。</small>
      <button class="primary">保存注册方式</button>
     </form>
     <div id="invites"><hr><div class="row"><button id="make-code" type="button">生成单次邀请码</button><button id="revoke" type="button" class="text danger">撤销全部邀请码</button></div>
-    <div id="invite-result" hidden><label>24 小时内有效，仅展示这一次<input readonly id="invite-code" autocomplete="off"></label></div></div>
+    <div id="invite-result" hidden><label>单次邀请码<input readonly id="invite-code" autocomplete="off" spellcheck="false"></label>
+     <small id="invite-expiry"></small><button type="button" id="hide-code" class="text">隐藏并清空</button></div></div>
+    <div id="admin-error" class="error" role="alert"></div>
    </section>
-   <h2>用户列表</h2><div id="users"></div>
+   <div class="heading users-heading"><h2>用户列表</h2><button type="button" id="reload-users">刷新列表</button></div>
+   <div id="users-error" class="error" role="alert"></div><div id="users"></div>
   </div>
   <div id="notice" role="status" hidden></div>
  </main>

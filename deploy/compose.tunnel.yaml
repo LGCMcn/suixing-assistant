@@ -1,0 +1,47 @@
+# Use after the repository-root compose.yaml. Only edge owns a network.
+services:
+  app:
+    network_mode: service:edge
+    depends_on:
+      edge:
+        condition: service_healthy
+        restart: true
+    environment:
+      PUBLIC_ORIGIN: &origin "${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to the HTTPS MagicDNS origin}"
+
+  edge:
+    image: tailscale/tailscale:v1.106.5
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: *origin
+      TS_HOSTNAME: "${TS_HOSTNAME:-suixing}"
+      TS_USERSPACE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_AUTH_ONCE: "true"
+      TS_BOOT_TIMEOUT: 10m
+      TS_ACCEPT_DNS: "false"
+      TS_ROUTES: "" # Explicitly clear advertised subnet routes on startup.
+      TS_EXTRA_ARGS: "--advertise-tags=tag:suixing --accept-routes=false"
+      TS_SERVE_CONFIG: /etc/suixing-tunnel/serve.json
+    # containerboot can print an interactive authorization URL on first start.
+    logging:
+      driver: none
+    volumes:
+      - type: volume
+        source: edge_state
+        target: /var/lib/tailscale
+      - type: bind
+        source: ./deploy/tunnel/config
+        target: /etc/suixing-tunnel
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/etc/suixing-tunnel/ready.sh"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  edge_state: {}

@@ -1,0 +1,56 @@
+{
+  "Simulated": true,
+  "Now": 1798588800,
+  "ObservedAt": 1798588800,
+  "LastPatrolAt": 1798588680,
+  "Role": {
+    "Scope": {
+      "Account": "lab-account",
+      "Region": "lab-east",
+      "Network": "lab-net",
+      "Project": "demo",
+      "Deployment": "demo-a"
+    },
+    "CanList": true,
+    "CanReadLeases": true,
+    "CanRecord": true,
+    "CanReturn": true
+  },
+  "Complete": true,
+  "Leases": [
+    {
+      "Scope": {
+        "Account": "lab-account",
+        "Region": "lab-east",
+        "Network": "lab-net",
+        "Project": "demo",
+        "Deployment": "demo-a"
+      },
+      "Attempt": "try-1",
+      "InstanceID": "vm-1",
+      "Image": "lab-image",
+      "CreateFrom": 1798587900,
+      "CreateUntil": 1798587960,
+      "ExpiresAt": 1798588800,
+      "Return": ""
+    }
+  ],
+  "Inventory": [
+    {
+      "ID": "vm-1",
+      "Account": "lab-account",
+      "Region": "lab-east",
+      "Network": "lab-net",
+      "Tags": {
+        "Project": "demo",
+        "Deployment": "demo-a",
+        "Attempt": "try-1"
+      },
+      "Image": "lab-image",
+      "ChargeType": "SPOTPAID",
+      "State": "RUNNING",
+      "CreatedAt": 1798587930,
+      "HeartbeatAt": 1798588795
+    }
+  ]
+}

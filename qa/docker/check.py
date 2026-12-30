@@ -1,0 +1,99 @@
+"""Offline R01 deployment contract checks. Requires Python 3 and PyYAML."""
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import unittest
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOY = ROOT / "deploy"
+
+
+def directives(path):
+    # Check the structure used here, including quoted JSON, without executing nginx.
+    lexer = shlex.shlex(path.read_text(encoding="utf-8"), posix=True, punctuation_chars="{};")
+    lexer.whitespace_split = True
+    stack, args, result = [], [], []
+    for word in lexer:
+        if word == "{":
+            assert args, "unnamed block"
+            stack.append(" ".join(args))
+            args = []
+        elif word == "}":
+            assert not args and stack, "missing semicolon or unmatched brace"
+            stack.pop()
+        elif word == ";":
+            assert args, "empty directive"
+            result.append(("/".join(stack), *args))
+            args = []
+        else:
+            args.append(word)
+    assert not stack and not args, "unclosed block or directive"
+    return result
+
+
+class Contract(unittest.TestCase):
+    def test_image(self):
+        image = (ROOT / "Dockerfile").read_text()
+        version = re.search(r"^go (\S+)$", (ROOT / "go.mod").read_text(), re.M)[1]
+        self.assertIn(f"golang:{version}-alpine AS build", image)
+        for rule in ("CGO_ENABLED=0", "GOTOOLCHAIN=local", "go build -p 2",
+                     "COPY --from=build", "USER 10001:10001", "nginx -e stderr -t",
+                     "HEALTHCHECK ", '"/sbin/tini"', "STOPSIGNAL SIGTERM"):
+            self.assertIn(rule, image)
+        self.assertNotRegex(image, r"(?im)^EXPOSE\s|^COPY\s+\.\s")
+        rules = (ROOT / ".dockerignore").read_text().splitlines()
+        self.assertEqual(next(r for r in rules if r and not r.startswith("#")), "**")
+        self.assertIn("!internal/modelapi/*.go", rules)
+        self.assertIn("!web/icons/*.png", rules)
+        self.assertIn("**/*_test.go", rules)
+
+    def test_compose(self):
+        cfg = yaml.safe_load((ROOT / "compose.yaml").read_text())
+        self.assertEqual(set(cfg["services"]), {"app"})
+        app = cfg["services"]["app"]
+        self.assertFalse({"networks", "network_mode", "ports", "expose", "privileged"} & app.keys())
+        self.assertEqual(app["user"], "10001:10001")
+        self.assertIs(app["read_only"], True)
+        self.assertEqual(app["cap_drop"], ["ALL"])
+        self.assertIn("no-new-privileges:true", app["security_opt"])
+        self.assertTrue(app["tmpfs"][0].startswith("/tmp:"))
+        self.assertGreater(int(app["stop_grace_period"].removesuffix("s")), 30)
+        env = app["environment"]
+        self.assertEqual(env["PORT"], "9000")
+        self.assertIn("http://127.0.0.1:8080", env["PUBLIC_ORIGIN"])
+        self.assertEqual(set(cfg["volumes"]), {"data", "private"})
+        for key, name in (("DATA_DIR", "data"), ("KEY_DIR", "private")):
+            self.assertEqual(env[key], "/var/lib/suixing/" + name)
+            self.assertIn(name + ":" + env[key], app["volumes"])
+
+    def test_proxy_structure(self):
+        conf = directives(DEPLOY / "nginx.conf")
+        server = "http/server"
+        route = server + "/location /"
+        self.assertEqual([r for r in conf if r[1] == "listen"], [(server, "listen", "127.0.0.1:8080")])
+        self.assertEqual([r for r in conf if r[1] == "proxy_pass"],
+                         [(route, "proxy_pass", "http://127.0.0.1:9000")])
+        for name, value in (("Host", "$http_host"), ("Origin", "$http_origin"), ("Connection", "")):
+            self.assertIn((route, "proxy_set_header", name, value), conf)
+        for name in ("proxy_cache", "proxy_buffering", "proxy_next_upstream"):
+            self.assertIn((route, name, "off"), conf)
+        self.assertIn((route, "proxy_read_timeout", "30s"), conf)
+        self.assertIn((server, "add_header", "Cache-Control", "no-store", "always"), conf)
+        self.assertIn(("http", "client_max_body_size", "32768"), conf)
+        self.assertIn(("http", "access_log", "off"), conf)
+        for name in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi"):
+            self.assertIn(("http", name + "_temp_path", "/tmp/" + name), conf)
+        self.assertIn(("", "pid", "/tmp/nginx.pid"), conf)
+
+    def test_shell(self):
+        for shell, name in (("bash", "entrypoint.sh"), ("sh", "healthcheck.sh")):
+            path = DEPLOY / name
+            self.assertNotIn(b"\r", path.read_bytes())
+            subprocess.run([shell, "-n", path], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

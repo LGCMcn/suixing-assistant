@@ -4,6 +4,7 @@ go 1.26.3
 
 require (
 	github.com/ncruces/go-sqlite3 v0.30.4
+	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.242
 	golang.org/x/crypto v0.50.0
 )
 

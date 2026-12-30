@@ -1,0 +1,18 @@
+{
+  "Simulated": true,
+  "ObservedAt": 1798588800,
+  "Replay": false,
+  "FreezePurchases": true,
+  "Alerts": [
+    "expired_unreleased"
+  ],
+  "Records": [
+    {
+      "Attempt": "try-1",
+      "InstanceID": "vm-1",
+      "Decision": "suggest_return",
+      "Status": "releasing",
+      "Reason": "lease_expired"
+    }
+  ]
+}

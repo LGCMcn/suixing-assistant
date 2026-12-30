@@ -1,0 +1,24 @@
+# Only production inputs. Keep the tunnel, local state and QA out of the context.
+**
+!go.mod
+!go.sum
+!*.go
+!internal/modelapi/*.go
+!web/*.html
+!web/*.css
+!web/*.js
+!web/*.svg
+!web/*.webmanifest
+!web/icons/*.png
+!deploy/nginx.conf
+!deploy/entrypoint.sh
+!deploy/healthcheck.sh
+
+**/*_test.go
+**/.*
+**/.env*
+**/*.key
+**/*.pem
+**/*.sqlite*
+**/*.db*
+**/initialize.txt
