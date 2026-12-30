@@ -25,6 +25,7 @@ void main() {
       expect(_error(url: url), isNotNull, reason: url);
     }
     expect(_error(url: 'https://example.invalid:8443/compatible-mode/v1/'), isNull);
+    expect(_error(url: 'https://example.invalid/版本'), isNull);
   });
 
   test('model identifiers are ordered, unique and bounded', () {

@@ -38,7 +38,11 @@ String? _endpointError(String value) {
   }
   if (slash >= 0) {
     try {
-      final path = Uri.decodeComponent(value.substring(slash));
+      final rawPath = value.substring(slash).replaceAllMapped(
+        RegExp(r'[^\x00-\x7f]+'),
+        (match) => Uri.encodeComponent(match[0]!),
+      );
+      final path = Uri.decodeComponent(rawPath);
       if (path.contains('..')) return invalid;
       for (final suffix in ['/chat/completions', '/messages', '/responses', '/models']) {
         if (path.endsWith(suffix)) return '请从 Base URL 末尾移除 $suffix。';
