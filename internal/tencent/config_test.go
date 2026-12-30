@@ -48,6 +48,37 @@ func TestConfigMapping(t *testing.T) {
 	}
 }
 
+func TestConfigValuesIndependentOfEnvironment(t *testing.T) {
+	configTestEnv(t)
+	v := EnvConfig()
+	v.Zone, v.MaxPrice, v.Minutes = "ap-shanghai-fsi-1", "1.000010", 60
+	v.ReserveFen, v.DailyFen = 40, 2147483647
+	p, reserve, daily, err := v.Parse("ap-shanghai-fsi")
+	if err != nil || p.Token != "" || p.MaxPrice != "1.000010" || p.Minutes != 60 || reserve != 40 || daily != 2147483647 {
+		t.Fatal("unexpected manual configuration")
+	}
+	original, r, d, err := Config("ap-guangzhou")
+	if err != nil || original.MaxPrice != "0.1200" || r != 12 || d != 100 {
+		t.Fatal("parsing manual settings changed the deployment plan")
+	}
+	overflow := int64(1) << 31
+	for _, invalid := range []func(*ConfigValues){
+		func(c *ConfigValues) { c.Zone = "ap-shanghai-1" },
+		func(c *ConfigValues) { c.SubnetID = "subnet-../x" },
+		func(c *ConfigValues) { c.MaxPrice = "1e2" },
+		func(c *ConfigValues) { c.ReserveFen = -1 },
+		func(c *ConfigValues) { c.DailyFen = 39 },
+		func(c *ConfigValues) { c.DailyFen = int(overflow) },
+		func(c *ConfigValues) { c.ReserveFen = int(overflow) },
+	} {
+		bad := v
+		invalid(&bad)
+		if plan, r, d, err := bad.Parse("ap-shanghai-fsi"); err == nil || plan != (Plan{}) || r != 0 || d != 0 {
+			t.Fatal("accepted invalid manual settings or disclosed a partial plan")
+		}
+	}
+}
+
 func TestConfigRejectsInvalidFields(t *testing.T) {
 	configTestEnv(t)
 	cases := map[string][]string{

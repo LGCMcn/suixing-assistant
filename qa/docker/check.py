@@ -44,7 +44,7 @@ class Contract(unittest.TestCase):
                      "HEALTHCHECK ", '"/sbin/tini"', "STOPSIGNAL SIGTERM"):
             self.assertIn(rule, image)
         self.assertNotRegex(image, r"(?im)^COPY\s+\.\s")
-        self.assertEqual(re.findall(r"(?im)^EXPOSE (.+)$", image), ["7102/tcp"])
+        self.assertEqual(re.findall(r"(?im)^EXPOSE (.+)$", image), ["7101/tcp 7102/tcp"])
         rules = (ROOT / ".dockerignore").read_text().splitlines()
         self.assertEqual(next(r for r in rules if r and not r.startswith("#")), "**")
         self.assertIn("!internal/**/*.go", rules)
@@ -63,7 +63,9 @@ class Contract(unittest.TestCase):
         self.assertEqual(set(cfg["services"]), {"app"})
         app = cfg["services"]["app"]
         self.assertFalse({"networks", "network_mode", "expose", "privileged"} & app.keys())
-        self.assertEqual(app["ports"], ["${SUI_PANEL_BIND:-127.0.0.1}:${SUI_PANEL_PORT:-7102}:7102/tcp"])
+        self.assertEqual(app["ports"], [
+            "${SUI_PANEL_BIND:-127.0.0.1}:${SUI_CONSOLE_PORT:-7101}:7101/tcp",
+            "${SUI_PANEL_BIND:-127.0.0.1}:${SUI_PANEL_PORT:-7102}:7102/tcp"])
         self.assertEqual(app["user"], "10001:10001")
         self.assertIs(app["read_only"], True)
         self.assertEqual(app["cap_drop"], ["ALL"])
@@ -73,6 +75,11 @@ class Contract(unittest.TestCase):
         env = app["environment"]
         self.assertEqual(env["SUI_CVM_TRANSPORT"], "${SUI_CVM_TRANSPORT:-ssh}")
         self.assertEqual(env["SUI_FRP_ENABLED"], "${SUI_FRP_ENABLED:-panel}")
+        self.assertEqual(env["SUI_CVM_ENABLED"], "${SUI_CVM_ENABLED:-web}")
+        for key in ("SUI_ADMIN_USER", "SUI_ADMIN_PASSWORD", "SUI_FRP_WEBUI_PASSWORD", "SUI_FRP_TOKEN"):
+            self.assertIn(key, env)
+            self.assertIn(key + "_FILE", env)
+            self.assertIsNone(env[key])
         self.assertNotIn("NATFRP_TOKEN", env)
         self.assertEqual(app["pull_policy"], "never")
         self.assertEqual(env["PORT"], "9000")

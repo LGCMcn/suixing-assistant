@@ -32,6 +32,7 @@ func write(t *testing.T, d *os.Root, name, text string) {
 }
 
 func TestInitPanelPreservesConfig(t *testing.T) {
+	clearPanelSettings(t)
 	d := root(t)
 	if err := initPanel(d); err != nil {
 		t.Fatal(err)

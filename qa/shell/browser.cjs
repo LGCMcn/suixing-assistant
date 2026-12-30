@@ -111,6 +111,7 @@ async function signedIn(page, name) {
   await hasText(page, '#who', name);
   await visible(page, '#menu [data-page="chat"][aria-current="page"]');
   assert.equal(await page.isVisible('#admin-nav'), name === admin);
+  assert.equal(await page.isVisible('#settings-nav'), name === admin);
   await cleared(page);
 }
 async function cleared(page) {

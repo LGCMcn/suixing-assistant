@@ -154,8 +154,9 @@ exec python3 -B "$DRIVER" --serve 8080
         assert not (root / "private/master.key").exists()
     print("PASS early Go configuration failure stopped the service")
     with service(root, env) as (proc, _, _):
-        assert probe(env, "https://qa.invalid") != 0
-        assert probe(env, "http://" + HOST) != 0  # GET succeeds, state must fail
+        assert probe(env, "https://qa.invalid") == 0  # Saved Web settings may override the environment.
+        assert probe(env, "http://" + HOST) == 0
+        assert request("GET", "/healthz", {"Host": "127.0.0.1:8080"}) == (200, "no-store", b"ok\n")
         code, cache, body = request("POST", "/api/state", HEADERS)
         assert (code, cache) == (200, "no-store") and json.loads(body)["Setup"] is True
         if env["PROXY_BIN"]:
@@ -172,7 +173,7 @@ exec python3 -B "$DRIVER" --serve 8080
         inode = key.stat().st_ino
         proc.terminate()
         assert proc.wait(timeout=10) == 0
-    print("PASS real Go, GET + POST probe, port, Origin, request header, no-store, split files, TERM")
+    print("PASS real Go, loopback /healthz + POST state, port, Origin, request header, no-store, split files, TERM")
     with service(root, env) as (proc, go, _):
         assert key.stat().st_ino == inode
         os.kill(go, signal.SIGTERM)

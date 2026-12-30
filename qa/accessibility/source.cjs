@@ -9,6 +9,8 @@ const { state } = require('./fixtures.cjs');
 const assets = new Set([
   '/', '/mark.svg', '/style.css', '/app.js', '/chat.css', '/chat.js', '/tasks.css',
   '/tasks.js', '/library.css', '/library.js', '/jobs.css', '/jobs.js',
+  '/personalization.js', '/personalization.css', '/deployment.js', '/cloud_settings.js',
+  '/cloud_settings.css', '/appearance.css', '/harness.js', '/harness.css',
   '/profiles.js', '/text.js', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
 ]);

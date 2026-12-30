@@ -54,9 +54,15 @@
     <section class="jb-panel">
       <h2>新建任务</h2>
       <label>腾讯云连接<select data-profile></select></label>
+      <button type="button" data-cloud-settings hidden>设置竞价、SSH 和预算</button>
       <button type="button" data-cloud hidden>前往云服务器设置</button>
-      <label>运行命令<textarea data-command rows="4" autocomplete="off" autocapitalize="off"
+      <div class="jb-modes" role="group" aria-label="任务方式" hidden>
+        <button type="button" data-single aria-pressed="true">单条命令</button>
+        <button type="button" data-plan aria-pressed="false">多步计划</button>
+      </div>
+      <label data-single-field>运行命令<textarea data-command rows="4" autocomplete="off" autocapitalize="off"
         spellcheck="false" placeholder="输入或核对来自对话的命令"></textarea></label>
+      <div data-harness hidden></div>
       <div class="jb-head jb-help">
         <small>只在云实例运行，不在 NAS 上执行。请勿输入密钥或口令。</small>
         <small data-size></small>
@@ -72,7 +78,8 @@
       <p>将创建腾讯云竞价实例并产生真实费用。关闭页面不会停止任务，回收延迟可能继续计费。</p>
       <strong data-target></strong>
       <div data-price></div>
-      <pre data-preview></pre>
+      <div data-scope hidden></div>
+      <pre data-preview tabindex="0" aria-label="本次执行的完整命令"></pre>
       <label class="jb-agree"><input type="checkbox">我已核对命令，同意产生腾讯云费用</label>
       <div class="jb-actions">
         <button type="button" data-back autofocus>返回修改</button>
@@ -111,7 +118,8 @@
     }
     if (!profiles.length) profile.add(new Option('没有可用的腾讯云连接', ''));
     command.value = typeof ctx.command === 'string' ? ctx.command : '';
-    let config, timer, review, pending;
+    let config, timer, review, pending, harness;
+    let planning = false;
     let items = [];
     let reading = false;
     let writing = false;
@@ -128,7 +136,7 @@
     function restriction(c) {
       if (!c) return '暂时无法读取部署配置，已禁止启动。请刷新状态。';
       if (!canManage(c)) return '仅管理员可执行付费任务。请联系管理员。';
-      if (c.Enabled !== true) return '云端任务默认关闭。请管理员在部署端配置竞价实例和日预算并启用后刷新。';
+      if (c.Enabled !== true) return '云端任务默认关闭。请管理员检查竞价实例、日预算和云任务开关，启用后刷新。';
       if (!profiles.length) return '请在云服务器设置中添加腾讯云 CVM 连接，使用默认端点 ' + endpoint;
       if (!validBudget(c) || !c.Zone || !c.InstanceType || !c.ImageID ||
           !(Number(c.MaxPrice) > 0) || !Number.isInteger(c.Minutes) || c.Minutes <= 0) {
@@ -136,6 +144,9 @@
       }
       if (c.ReserveFen > c.DailyFen - c.UsedFen) return '今日剩余预算不足，无法预留本次费用。';
       if (stale) return '请先刷新任务记录，确认已有任务状态。';
+      if (items.some(job => !['done', 'failed', 'canceled'].includes(job.Status))) {
+        return '已有任务正在处理或等待回收。请先在任务记录中核对状态。';
+      }
       return '';
     }
 
@@ -159,19 +170,37 @@
       $('.jb-spec').textContent = valid && c.Zone && c.InstanceType && c.ImageID && c.MaxPrice
         ? machine(c) + '\n' + terms(c) : '等待可用的实例配置';
       guide.textContent = restriction(c);
+      $('[data-cloud-settings]').hidden = !c?.Admin || c.Enabled || typeof ctx.navigate !== 'function';
       $('[data-cloud]').hidden = profiles.length > 0 || typeof ctx.navigate !== 'function';
     }
 
+    function selectMode(plan) {
+      if (!harness || signal.aborted || writing || dialog.open) return;
+      planning = plan;
+      $('[data-single]').setAttribute('aria-pressed', String(!plan));
+      $('[data-plan]').setAttribute('aria-pressed', String(plan));
+      $('[data-single-field]').hidden = plan;
+      $('[data-harness]').hidden = !plan;
+      $('[data-review]').textContent = plan ? '核对计划与费用' : '核对命令与费用';
+      controls();
+    }
+
+    // 两个编辑器只提供待核对的文本，共用同一份付费确认和提交逻辑。
+    const draft = () => planning ? harness.script : command.value;
+
     function controls() {
-      const bytes = new TextEncoder().encode(command.value).length;
+      const text = draft();
+      const bytes = new TextEncoder().encode(text).length;
       const count = $('[data-size]');
       count.textContent = bytes + ' / 4096 字节';
       count.classList.toggle('jb-invalid', bytes > 4096);
       const lock = reading || writing || dialog.open;
       profile.disabled = !profiles.length || writing || dialog.open;
       command.readOnly = writing || dialog.open;
+      $('[data-single]').disabled = $('[data-plan]').disabled = writing || dialog.open;
+      harness?.setLocked(writing || dialog.open);
       $('[data-review]').disabled = lock || !!restriction(config) || !profile.value ||
-        !command.value.trim() || bytes > 4096;
+        !text.trim() || text.includes('\0') || bytes > 4096 || (planning && !harness.ready);
       $('[data-refresh]').disabled = lock;
       confirm.disabled = !agree.checked || writing || !review;
       for (const button of list.querySelectorAll('button[data-action]')) {
@@ -204,7 +233,8 @@
         details.open = expanded.has(job.ID);
         details.append(element('summary', '命令与输出'), element('small', '运行命令'),
           element('pre', job.Command), element('small', '任务输出'), element('pre', job.Output || '暂无输出'));
-        if (job.Output && typeof ctx.compose === 'function') {
+        const isPlan = harness?.decorate(card, job, label);
+        if (!isPlan && job.Output && typeof ctx.compose === 'function') {
           const explain = element('button', '带回对话分析');
           explain.type = 'button';
           explain.onclick = async () => {
@@ -270,21 +300,28 @@
       review = undefined;
       agree.checked = false;
       $('[data-preview]').textContent = '';
+      $('[data-scope]').textContent = '';
       if (dialog.open) dialog.close();
       controls();
       schedule();
     }
 
     function openReview() {
-      if (signal.aborted || $('[data-review]').disabled) return;
+      if (signal.aborted) return;
+      controls();
+      if ($('[data-review]').disabled) return;
       const selected = profiles.find(p => p.ID === profile.value);
       if (!selected) return;
-      review = { ProfileID: selected.ID, Command: command.value, config: { ...config } };
+      review = { ProfileID: selected.ID, Command: draft(), config: { ...config }, planning };
       $('[data-target]').textContent = profile.selectedOptions[0].textContent + ' · ' + machine(config);
       $('[data-price]').textContent = terms(config) + ' · 今日剩余 ' + money(config.DailyFen - config.UsedFen);
-      $('[data-preview]').textContent = command.value;
+      $('[data-scope]').hidden = !planning;
+      $('[data-scope]').textContent = planning ? harness.reviewText : '';
+      $('[data-preview]').textContent = review.Command;
       agree.checked = false;
       dialog.showModal();
+      dialog.scrollTop = 0;
+      $('[data-preview]').scrollTop = 0;
       controls();
       schedule();
     }
@@ -294,8 +331,9 @@
       const current = await api('config');
       if (signal.aborted) return;
       const fields = ['Transport', 'Zone', 'InstanceType', 'ImageID', 'MaxPrice', 'Minutes', 'ReserveFen', 'DailyFen', 'UsedFen'];
-      if (restriction(current) || fields.some(key => current[key] !== snapshot.config[key])) {
-        error.textContent = '权限、预算或实例配置已变化，未提交。请重新核对。';
+      if (restriction(current) || fields.some(key => current[key] !== snapshot.config[key]) ||
+          profile.value !== snapshot.ProfileID || draft() !== snapshot.Command || planning !== snapshot.planning) {
+        error.textContent = '权限、预算、实例配置或命令已变化，未提交。请重新核对。';
         return;
       }
       const { ProfileID, Command } = snapshot;
@@ -307,7 +345,7 @@
       if (signal.aborted) return;
       if (!result?.ID) throw new Error();
       pending = undefined;
-      command.value = '';
+      if (!snapshot.planning) command.value = '';
       message.textContent = '已提交任务 ' + result.ID + '，请在任务记录中查看执行和回收状态。';
     }
 
@@ -348,8 +386,17 @@
       }
     }
 
+    if (window.SuiHarness?.mount) {
+      harness = window.SuiHarness.mount($('[data-harness]'), {
+        ctx, signal, requestID, controls, show: () => selectMode(true)
+      });
+      $('.jb-modes').hidden = false;
+      on($('[data-single]'), 'click', () => selectMode(false));
+      on($('[data-plan]'), 'click', () => selectMode(true));
+    }
     on(command, 'input', controls);
     on(profile, 'change', controls);
+    on($('[data-cloud-settings]'), 'click', () => ctx.navigate('settings'));
     on($('[data-cloud]'), 'click', () => ctx.navigate('cloud'));
     on($('[data-refresh]'), 'click', refresh);
     on($('[data-review]'), 'click', openReview);

@@ -193,7 +193,7 @@
       $('secret-label').textContent = !cloud ? 'API Key' : spec.Protocol === 'cvm' ? 'SecretKey' : 'AccessKey Secret';
       $('endpoint-tip').textContent = cloud
         ? '请核对地域和 HTTPS 端点。只保存配置，不向云端发起请求。'
-        : '填写 HTTPS 基础地址，不含密钥或 /models 等接口路径。自定义地址未经许可不能在线请求。';
+        : '填写 HTTPS 基础地址，不含密钥或 /models 等接口路径。使用自定义地址时，请让管理员在「系统设置」中允许该端点。';
       $('editor-error').textContent = '';
       updateRequirements();
     }

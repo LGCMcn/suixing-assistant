@@ -9,6 +9,7 @@ services:
         restart: true
     environment:
       SUI_FRP_ENABLED: "0"
+      SUI_CONSOLE_ADDR: ""
       PUBLIC_ORIGIN: &origin "${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to the HTTPS MagicDNS origin}"
 
   edge:

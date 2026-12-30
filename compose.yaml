@@ -1,6 +1,6 @@
 services:
   app:
-    image: suixing-assistant:0.3.0
+    image: suixing-assistant:0.4.0
     pull_policy: never
     build:
       context: .
@@ -9,9 +9,19 @@ services:
       DATA_DIR: /var/lib/suixing/data
       KEY_DIR: /var/lib/suixing/private
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-http://127.0.0.1:8080}"
+      SUI_CONSOLE_ADDR: "0.0.0.0:7101"
+      # Unset credentials are omitted, preserving the interactive setup flow.
+      SUI_ADMIN_USER:
+      SUI_ADMIN_USER_FILE:
+      SUI_ADMIN_PASSWORD:
+      SUI_ADMIN_PASSWORD_FILE:
+      SUI_FRP_WEBUI_PASSWORD:
+      SUI_FRP_WEBUI_PASSWORD_FILE:
+      SUI_FRP_TOKEN:
+      SUI_FRP_TOKEN_FILE:
       SUI_FRP_ENABLED: "${SUI_FRP_ENABLED:-panel}"
       SUI_FRP_TUNNEL_ID: "${SUI_FRP_TUNNEL_ID:-}"
-      SUI_CVM_ENABLED: "${SUI_CVM_ENABLED:-0}"
+      SUI_CVM_ENABLED: "${SUI_CVM_ENABLED:-web}"
       SUI_CVM_TRANSPORT: "${SUI_CVM_TRANSPORT:-ssh}"
       SUI_CVM_SSH_KEY_ID: "${SUI_CVM_SSH_KEY_ID:-}"
       SUI_CVM_SSH_USER: "${SUI_CVM_SSH_USER:-}"
@@ -30,6 +40,7 @@ services:
     user: "10001:10001"
     # Set SUI_PANEL_BIND to the NAS management LAN address for other devices.
     ports:
+      - "${SUI_PANEL_BIND:-127.0.0.1}:${SUI_CONSOLE_PORT:-7101}:7101/tcp"
       - "${SUI_PANEL_BIND:-127.0.0.1}:${SUI_PANEL_PORT:-7102}:7102/tcp"
     read_only: true
     cap_drop:

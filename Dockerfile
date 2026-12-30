@@ -46,7 +46,7 @@ ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/entrypoint.sh"]
 FROM server AS bundled
 USER root
 ARG TARGETARCH
-ENV SUI_FRP_ENABLED=panel
+ENV SUI_FRP_ENABLED=panel SUI_CONSOLE_ADDR=0.0.0.0:7101 SUI_CVM_ENABLED=web
 COPY --from=sakura /out/ /usr/local/bin/
 COPY --from=build --chmod=0555 /out/sakura-panel /usr/local/bin/sakura-panel
 COPY --chmod=0444 deploy/bundle/suixing.apk /opt/suixing/suixing.apk
@@ -57,6 +57,6 @@ RUN test "$TARGETARCH" = amd64 && test -s /opt/suixing/suixing.apk \
     && sha256sum /opt/suixing/suixing.apk | cut -d ' ' -f1 > /opt/suixing/suixing.apk.sha256
 USER 10001:10001
 RUN NATFRP_SERVICE_WD=/tmp natfrp-service --version && frpc -v && test -s /opt/suixing/suixing.apk.sha256
-EXPOSE 7102/tcp
-LABEL org.opencontainers.image.title="SuiXing Assistant" org.opencontainers.image.version="0.3.0" \
+EXPOSE 7101/tcp 7102/tcp
+LABEL org.opencontainers.image.title="SuiXing Assistant" org.opencontainers.image.version="0.4.0" \
       org.opencontainers.image.source="https://github.com/LGCMcn/suixing-assistant"

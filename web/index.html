@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>随行助手</title>
-<meta name="theme-color" content="#086959">
+<meta name="theme-color" content="#007aff">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -11,18 +11,26 @@
 <link rel="stylesheet" href="/tasks.css">
 <link rel="stylesheet" href="/library.css">
 <link rel="stylesheet" href="/jobs.css">
+<link rel="stylesheet" href="/personalization.css">
+<link rel="stylesheet" href="/cloud_settings.css">
+<link rel="stylesheet" href="/harness.css">
+<link rel="stylesheet" href="/appearance.css">
+<script src="/personalization.js" defer></script>
+<script src="/deployment.js" defer></script>
+<script src="/cloud_settings.js" defer></script>
 <script src="/profiles.js" defer></script>
 <script src="/text.js" defer></script>
 <script src="/chat.js" defer></script>
 <script src="/tasks.js" defer></script>
 <script src="/library.js" defer></script>
+<script src="/harness.js" defer></script>
 <script src="/jobs.js" defer></script>
 <script src="/app.js" defer></script></head>
 <body>
 <div id="load" role="status"><span id="loading">正在读取本机服务…</span> <button type="button" id="retry" hidden>重新加载</button></div>
 <section id="auth" hidden>
  <div class="auth-card">
-  <div class="brand"><img width="42" height="42" src="/mark.svg" alt="">随行助手</div>
+  <div class="brand"><img width="42" height="42" src="/mark.svg" alt=""><span data-site-name>随行助手</span></div>
   <h1 id="auth-title">登录</h1><p id="auth-tip"></p>
   <p id="auth-status" role="status" hidden></p>
   <form id="sign" method="post">
@@ -42,12 +50,13 @@
 </section>
 <div id="app" hidden>
  <aside>
-  <div class="brand"><img width="37" height="37" src="/mark.svg" alt="">随行助手</div>
+  <div class="brand"><img width="37" height="37" src="/mark.svg" alt=""><span data-site-name>随行助手</span></div>
   <div class="account"><span id="avatar"></span><div><strong id="who"></strong><small id="role"></small></div></div>
   <nav id="menu" aria-label="主导航">
    <button data-page="chat">对话</button><button data-page="library">资料库</button><button data-page="jobs">云任务</button>
    <button data-page="tasks" id="tasks-nav" hidden>模拟任务</button>
    <button data-page="model">大模型</button><button data-page="cloud">云服务器</button><button data-page="account">我的账号</button><button data-page="admin" id="admin-nav" hidden>账号管理</button>
+   <button data-page="settings" id="settings-nav" hidden>系统设置</button>
   </nav>
   <button type="button" id="logout">退出登录</button>
  </aside>
@@ -73,6 +82,7 @@
   </div>
   <div id="account" hidden>
    <small>个人设置</small><h1>我的账号</h1>
+   <div id="identity-editor"></div>
    <div class="android-install" id="install-account" hidden>
     <a href="/download/suixing.apk" download="suixing.apk">下载 Android 安装包</a>
     <small></small>
@@ -86,8 +96,14 @@
     <button class="primary">修改密码并退出</button>
    </form>
   </div>
+  <div id="settings" hidden>
+   <small>管理员</small><h1>系统设置</h1>
+   <div id="deployment-settings"></div>
+   <div id="cloud-settings"></div>
+  </div>
   <div id="admin" hidden>
    <small>管理员</small><h1>账号管理</h1><p>设置注册方式和账号权限。各账号的凭据独立保存。</p>
+   <div id="site-editor"></div>
    <section class="card">
     <form id="policy"><label>新用户注册<select id="mode"><option value="invite">仅凭邀请码注册</option><option value="closed">关闭注册</option><option value="open">允许自行注册</option></select></label>
      <small>关闭邀请模式会撤销尚未使用的邀请码。开放注册时，所有能访问入口的人都可以注册。</small>

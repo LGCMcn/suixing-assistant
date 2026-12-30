@@ -35,7 +35,7 @@ func checkManifest(data []byte) error {
 	for key, want := range map[string]string{
 		"name": "随行助手", "short_name": "随行助手", "lang": "zh-CN",
 		"id": "/", "start_url": "/", "scope": "/", "display": "standalone",
-		"theme_color": "#0b685a", "background_color": "#f8faf9",
+		"theme_color": "#007aff", "background_color": "#f5f6fa",
 	} {
 		var value string
 		if json.Unmarshal(fields[key], &value) != nil || value != want {
@@ -59,7 +59,7 @@ func checkManifest(data []byte) error {
 
 func near(channel, want uint32) bool {
 	value := channel >> 8
-	return value >= want-1 && value <= want+1
+	return value+1 >= want && value <= want+1
 }
 
 func checkPNG(data []byte, sizes string, maskable bool) error {
@@ -86,13 +86,13 @@ func checkPNG(data []byte, sizes string, maskable bool) error {
 				return fmt.Errorf("(%d,%d) 像素不透明度不足", x, y)
 			}
 			dx, dy := float64(x)+0.5-float64(w)/2, float64(y)+0.5-float64(h)/2
-			if dx*dx+dy*dy > radius*radius && !(near(r, 0x0b) && near(g, 0x68) && near(b, 0x5a)) {
-				return fmt.Errorf("(%d,%d) 安全圆外应为标志底色 #0b685a", x, y)
+			if dx*dx+dy*dy > radius*radius && !(near(r, 0x00) && near(g, 0x7a) && near(b, 0xff)) {
+				return fmt.Errorf("(%d,%d) 安全圆外应为标志底色 #007aff", x, y)
 			}
 		}
 	}
-	if color.RGBAModel.Convert(img.At(w/2, h/2)) != (color.RGBA{0xc1, 0xf4, 0xcc, 0xff}) {
-		return fmt.Errorf("缺少标志的浅绿色圆心")
+	if color.RGBAModel.Convert(img.At(w/2, h/2)) != (color.RGBA{0xff, 0xff, 0xff, 0xff}) {
+		return fmt.Errorf("缺少标志的白色圆心")
 	}
 	return nil
 }

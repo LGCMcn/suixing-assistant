@@ -4,28 +4,25 @@ const path = require('node:path');
 const sharp = require('sharp');
 
 const web = path.resolve(__dirname, '../../web');
-const mark = fs.readFileSync(path.join(web, 'mark.svg'));
+const mark = fs.readFileSync(path.join(web, 'mark.svg'), 'utf8');
+const signal = mark.match(/<g id="signal"[\s\S]*?<\/g>/)?.[0];
+if (!signal) throw new Error('无法读取标志图形');
 const icons = path.join(web, 'icons');
-const background = '#0b685a';
 
-async function render(name, size, inset = 0) {
-  const side = size - 2 * inset;
-  // 40 单位的原图先按至少四倍尺寸栅格化。用标志底色填满圆角，轮廓交给系统裁切。
-  const icon = sharp(mark, { density: 72 * Math.ceil(4 * side / 40) })
-    .resize(side, side)
-    .flatten({ background });
-  if (inset) {
-    icon.extend({ top: inset, right: inset, bottom: inset, left: inset, background });
-  }
-  await icon.png({ compressionLevel: 9 }).toFile(path.join(icons, name));
+async function render(name, size, scale = .97) {
+  // The wide navigation sprite in mark.svg is not part of the app icon.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size * 4}" height="${size * 4}" viewBox="0 0 80 80">
+    <rect width="80" height="80" fill="#007aff"/>
+    <g transform="translate(40,40) scale(${scale}) translate(-40,-40)">${signal}</g></svg>`;
+  await sharp(Buffer.from(svg)).resize(size, size).png({ compressionLevel: 9 }).toFile(path.join(icons, name));
 }
 
 async function generate() {
   fs.mkdirSync(icons, { recursive: true });
   await render('icon-192.png', 192);
   await render('icon-512.png', 512);
-  // 收进 32px，确保两侧小圆和描边也在直径 80% 的安全圆内。
-  await render('icon-maskable-512.png', 512, 32);
+  // 图形收进直径 80% 的安全圆。
+  await render('icon-maskable-512.png', 512, .85);
   await render('apple-touch-icon.png', 180);
 }
 

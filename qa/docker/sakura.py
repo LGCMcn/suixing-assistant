@@ -30,6 +30,12 @@ class Sakura(unittest.TestCase):
             fake.write_text("""#!/bin/bash
 set -eu
 name=${0##*/}
+if [[ $name != assistant ]]; then
+    [[ -z ${SUI_ADMIN_USER+x} && -z ${SUI_ADMIN_PASSWORD+x} && -z ${SUI_ADMIN_PASSWORD_FILE+x} ]]
+fi
+if [[ $name != sakura-panel ]]; then
+    [[ -z ${SUI_FRP_TOKEN+x} && -z ${SUI_FRP_WEBUI_PASSWORD+x} && -z ${SUI_FRP_TOKEN_FILE+x} ]]
+fi
 if [[ $name == frpc ]]; then
     [[ $PWD == /tmp && $* == --no_check_update && $NATFRP_TARGET == 123 ]]
     [[ $NATFRP_TOKEN == "$(tr -d '\\r\\n' < "$KEY_DIR/../sakura_token")" ]]
@@ -142,6 +148,14 @@ signal.pause()' "$name"
                           NATFRP_SERVICE_SOCK="/tmp/sock", NATFRP_FRPC_PATH="/tmp/frpc")
         self.ready(proc, "nginx", "assistant", "natfrp-service")
         self.assertFalse((self.root/"data/frpc").exists())
+        proc.terminate()
+        self.expect(proc, True)
+
+    def test_preseed_only_reaches_intended_process(self):
+        proc = self.start(SUI_FRP_ENABLED="panel", SUI_ADMIN_USER="operator",
+                          SUI_ADMIN_PASSWORD=self.secret, SUI_FRP_WEBUI_PASSWORD=self.secret,
+                          SUI_FRP_TOKEN_FILE=str(self.token))
+        self.ready(proc, "nginx", "assistant", "natfrp-service")
         proc.terminate()
         self.expect(proc, True)
 

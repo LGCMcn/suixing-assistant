@@ -1,6 +1,6 @@
 # 随行助手的 Tailscale 私网入口
 
-在仓库根目录组合 `compose.yaml` 与 [覆盖文件](../compose.tunnel.yaml)。使用 Linux 容器、支持 `!reset` 的 Docker Compose v2 以及 Python 3。覆盖文件会关闭樱花启动器并取消 7102 端口映射。先完成下文的访问策略。
+在仓库根目录组合 `compose.yaml` 与 [覆盖文件](../compose.tunnel.yaml)。使用 Linux 容器、支持 `!reset` 的 Docker Compose v2 以及 Python 3。覆盖文件会关闭樱花启动器和独立的内网管理入口，同时取消 7101、7102 端口映射。先完成下文的访问策略。
 
 ```text
 已授权的私网客户端

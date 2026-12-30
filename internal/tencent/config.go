@@ -17,11 +17,32 @@ var (
 	configPrice = regexp.MustCompile(`^(0|[1-9][0-9]{0,7})(\.[0-9]{1,6})?$`)
 )
 
+// ConfigValues is the complete, non-credential input for one spot plan.
+// There is no way to supply a purchase token, endpoint or target host here.
+type ConfigValues struct {
+	Zone, InstanceType, ImageID, VpcID, SubnetID, SecurityGroupID, MaxPrice string
+	Minutes, ReserveFen, DailyFen                                           int
+}
+
+func EnvConfig() ConfigValues {
+	return ConfigValues{
+		Zone: os.Getenv("SUI_CVM_ZONE"), InstanceType: os.Getenv("SUI_CVM_TYPE"),
+		ImageID: os.Getenv("SUI_CVM_IMAGE"), VpcID: os.Getenv("SUI_CVM_VPC"),
+		SubnetID: os.Getenv("SUI_CVM_SUBNET"), SecurityGroupID: os.Getenv("SUI_CVM_SG"),
+		MaxPrice: os.Getenv("SUI_CVM_MAX_PRICE"), Minutes: configPositiveInt("SUI_CVM_MINUTES"),
+		ReserveFen: configPositiveInt("SUI_CVM_RESERVE_FEN"), DailyFen: configPositiveInt("SUI_CVM_DAILY_FEN"),
+	}
+}
+
 // Config validates the ten required CVM settings without making API calls.
+func Config(region string) (Plan, int, int, error) {
+	return EnvConfig().Parse(region)
+}
+
 // The caller owns the enable switch and generates a token per purchase intent.
 // Errors identify settings only and never return a partial plan or budget.
-func Config(region string) (p Plan, reserveFen, dailyFen int, err error) {
-	zone := os.Getenv("SUI_CVM_ZONE")
+func (v ConfigValues) Parse(region string) (p Plan, reserveFen, dailyFen int, err error) {
+	zone := v.Zone
 	if len(zone) > 63 {
 		return Plan{}, 0, 0, errors.New("SUI_CVM_ZONE 超过长度限制")
 	}
@@ -30,45 +51,44 @@ func Config(region string) (p Plan, reserveFen, dailyFen int, err error) {
 		return Plan{}, 0, 0, errors.New("SUI_CVM_ZONE 缺失、格式无效或与地域不符")
 	}
 
-	instanceType := os.Getenv("SUI_CVM_TYPE")
+	instanceType := v.InstanceType
 	if !configType.MatchString(instanceType) {
 		return Plan{}, 0, 0, errors.New("SUI_CVM_TYPE 缺失或格式无效")
 	}
 	p.Region, p.Zone, p.InstanceType = match[1], zone, instanceType
 	for _, field := range []struct {
-		key, prefix string
-		dst         *string
+		key, prefix, value string
+		dst                *string
 	}{
-		{"SUI_CVM_IMAGE", "img-", &p.ImageID},
-		{"SUI_CVM_VPC", "vpc-", &p.VpcID},
-		{"SUI_CVM_SUBNET", "subnet-", &p.SubnetID},
-		{"SUI_CVM_SG", "sg-", &p.SecurityGroupID},
+		{"SUI_CVM_IMAGE", "img-", v.ImageID, &p.ImageID},
+		{"SUI_CVM_VPC", "vpc-", v.VpcID, &p.VpcID},
+		{"SUI_CVM_SUBNET", "subnet-", v.SubnetID, &p.SubnetID},
+		{"SUI_CVM_SG", "sg-", v.SecurityGroupID, &p.SecurityGroupID},
 	} {
-		value := os.Getenv(field.key)
-		suffix, ok := strings.CutPrefix(value, field.prefix)
+		suffix, ok := strings.CutPrefix(field.value, field.prefix)
 		if !ok || !configID.MatchString(suffix) {
 			return Plan{}, 0, 0, errors.New(field.key + " 缺失或资源 ID 格式无效")
 		}
-		*field.dst = value
+		*field.dst = field.value
 	}
 
 	// Keep the exact decimal spelling, including any trailing zeroes.
-	price := os.Getenv("SUI_CVM_MAX_PRICE")
+	price := v.MaxPrice
 	if !configPrice.MatchString(price) || strings.Trim(price, "0.") == "" {
 		return Plan{}, 0, 0, errors.New("SUI_CVM_MAX_PRICE 必须为正十进制价格，整数最多 8 位，小数最多 6 位")
 	}
 	p.MaxPrice = price
-	minutes := configPositiveInt("SUI_CVM_MINUTES")
+	minutes := v.Minutes
 	if minutes < 2 || minutes > 60 {
 		return Plan{}, 0, 0, errors.New("SUI_CVM_MINUTES 必须为 2 至 60 的整数")
 	}
 	p.Minutes = minutes
-	reserveFen = configPositiveInt("SUI_CVM_RESERVE_FEN")
-	if reserveFen == 0 {
+	reserveFen = v.ReserveFen
+	if reserveFen <= 0 || reserveFen > 2147483647 {
 		return Plan{}, 0, 0, errors.New("SUI_CVM_RESERVE_FEN 必须为正整数分且不超过 2147483647")
 	}
-	dailyFen = configPositiveInt("SUI_CVM_DAILY_FEN")
-	if dailyFen == 0 {
+	dailyFen = v.DailyFen
+	if dailyFen <= 0 || dailyFen > 2147483647 {
 		return Plan{}, 0, 0, errors.New("SUI_CVM_DAILY_FEN 必须为正整数分且不超过 2147483647")
 	}
 	if dailyFen < reserveFen {

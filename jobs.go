@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -84,23 +83,20 @@ func (a *app) bindCloud(j *cloudJob, tx *sql.Tx) {
 	j.api = a.jobs.connect(k.AccessID, k.Secret, p.Region)
 }
 
-func cloudEnabled() bool { return os.Getenv("SUI_CVM_ENABLED") == "1" }
+func cloudEnabled() bool { return cloudSettingsMode() == "environment" }
 func (a *app) jobsAPI(r *http.Request, u *user, path string) any {
 	if path == "jobs/config" {
 		body[struct{}](r)
-		transport := jobTransport()
 		if !u.Admin {
-			return obj{"Enabled": false, "Admin": false, "Transport": transport}
+			return obj{"Enabled": false, "Admin": false, "Transport": jobTransport()}
 		}
-		p, res, daily, err := tc.Config("")
-		enabled := a.jobs.enabled() && err == nil
-		if enabled {
-			_, err = prepareTransport(&p, transport)
-			enabled = err == nil
+		c := a.cloudSettingsView(u.ID)
+		return obj{
+			"Enabled": c.Enabled && c.Issue == "", "Admin": true, "Transport": c.Transport,
+			"Zone": c.Zone, "InstanceType": c.InstanceType, "ImageID": c.ImageID,
+			"MaxPrice": c.MaxPrice, "Minutes": c.Minutes,
+			"ReserveFen": c.ReserveFen, "DailyFen": c.DailyFen, "UsedFen": c.UsedFen,
 		}
-		used, e := a.jobUsed(u.ID)
-		check(e)
-		return obj{"Enabled": enabled, "Admin": true, "Transport": transport, "Zone": p.Zone, "InstanceType": p.InstanceType, "ImageID": p.ImageID, "MaxPrice": p.MaxPrice, "Minutes": p.Minutes, "ReserveFen": res, "DailyFen": daily, "UsedFen": used}
 	}
 	if path == "jobs/list" {
 		body[struct{}](r)
@@ -139,10 +135,11 @@ func (a *app) jobsAPI(r *http.Request, u *user, path string) any {
 			if !errors.Is(e, sql.ErrNoRows) {
 				check(e)
 			}
-			if !a.jobs.enabled() {
+			settings, _ := a.readCloudSettings(tx, u.ID)
+			if !settings.Enabled {
 				deny(403, "管理员尚未启用云任务")
 			}
-			plan, res, daily, err := tc.Config("")
+			plan, res, daily, err := settings.Parse("")
 			if err != nil {
 				deny(409, "请检查服务器竞价配置")
 			}
@@ -151,7 +148,7 @@ func (a *app) jobsAPI(r *http.Request, u *user, path string) any {
 			if busy != 0 {
 				deny(409, "已有任务正在处理或等待回收")
 			}
-			login, err := prepareTransport(&plan, jobTransport())
+			login, err := settings.prepareTransport(&plan)
 			if err != nil {
 				deny(409, "请检查服务器云任务执行方式和 SSH 配置")
 			}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -37,19 +38,20 @@ import (
 var web embed.FS
 
 type app struct {
-	android   *androidDownload
-	db        *sql.DB
-	aead      cipher.AEAD
-	setupFile string
-	origin    string
-	client    *http.Client
-	generate  modelapi.Generator
-	chats     chatRuntime
-	jobs      jobRuntime
-	mu        sync.Mutex
-	slots     chan struct{}
-	rate      map[string][]int64
-	allowed   map[string]bool
+	deployment deploymentState
+	android    *androidDownload
+	db         *sql.DB
+	aead       cipher.AEAD
+	setupFile  string
+	origin     string
+	client     *http.Client
+	generate   modelapi.Generator
+	chats      chatRuntime
+	jobs       jobRuntime
+	mu         sync.Mutex
+	slots      chan struct{}
+	rate       map[string][]int64
+	allowed    map[string]bool
 }
 type user struct {
 	ID       int64
@@ -180,7 +182,7 @@ func openApp(data, keys, origin string) (*app, error) {
 	}
 	a := &app{db: db, aead: aesgcm, setupFile: filepath.Join(keys, "initialize.txt"), origin: origin, rate: map[string][]int64{}, slots: make(chan struct{}, 2), allowed: map[string]bool{}, client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
 	a.generate = modelapi.Stream
-	for _, init := range []func() error{a.initChat, a.initMemory, a.initFiles, a.initJobBudget, a.initJobs} {
+	for _, init := range []func() error{a.initChat, a.initMemory, a.initFiles, a.initJobBudget, a.initCloudSettings, a.initJobs, a.initPersonalization} {
 		if err = init(); err != nil {
 			return nil, err
 		}
@@ -189,6 +191,12 @@ func openApp(data, keys, origin string) (*app, error) {
 		if s := strings.TrimSpace(item); s != "" {
 			a.allowed[s] = true
 		}
+	}
+	if err = a.initDeployment(); err != nil {
+		return nil, err
+	}
+	if err = a.bootstrapAdmin(); err != nil {
+		return nil, err
 	}
 	var count int
 	if err = db.QueryRow("SELECT count(*) FROM users").Scan(&count); err != nil {
@@ -222,11 +230,25 @@ func body[T any](r *http.Request) T {
 	}
 	return *v
 }
-func (a *app) cookie(w http.ResponseWriter, val string, seconds int) {
-	http.SetCookie(w, &http.Cookie{Name: "sui_sid", Value: val, HttpOnly: true, Secure: strings.HasPrefix(a.origin, "https:"), SameSite: http.SameSiteStrictMode, Path: "/", MaxAge: seconds})
+
+type consoleKey struct{}
+
+func fromConsole(r *http.Request) bool { return r.Context().Value(consoleKey{}) == true }
+func sessionName(r *http.Request) string {
+	if fromConsole(r) {
+		return "sui_console_sid"
+	}
+	return "sui_sid"
+}
+func (a *app) cookie(w http.ResponseWriter, r *http.Request, val string, seconds int) {
+	path := "/"
+	if fromConsole(r) {
+		path = "/api/"
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionName(r), Value: val, HttpOnly: true, Secure: r.TLS != nil || strings.HasPrefix(r.Header.Get("Origin"), "https:"), SameSite: http.SameSiteStrictMode, Path: path, MaxAge: seconds})
 }
 func (a *app) current(r *http.Request) *user {
-	c, e := r.Cookie("sui_sid")
+	c, e := r.Cookie(sessionName(r))
 	if e != nil {
 		return nil
 	}
@@ -352,7 +374,7 @@ func (a *app) auth(w http.ResponseWriter, r *http.Request, op string) any {
 		}
 		_, e := tx.Exec("DELETE FROM sessions WHERE expires<=?", now())
 		check(e)
-		if old, e := r.Cookie("sui_sid"); e == nil {
+		if old, e := r.Cookie(sessionName(r)); e == nil {
 			_, e = tx.Exec("DELETE FROM sessions WHERE hash=?", digest(old.Value))
 			check(e)
 		}
@@ -362,7 +384,7 @@ func (a *app) auth(w http.ResponseWriter, r *http.Request, op string) any {
 	if op == "setup" {
 		_ = os.Remove(a.setupFile)
 	}
-	a.cookie(w, sid, 43200)
+	a.cookie(w, r, sid, 43200)
 	return obj{"ok": true}
 }
 func (a *app) admin(r *http.Request, path string, u *user) any {
@@ -460,15 +482,16 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) any {
 		if u != nil {
 			data["Profiles"] = a.list(u.ID)
 		}
+		a.personalizeState(data, u)
 		return data
 	case "setup", "register", "login":
 		return a.auth(w, r, path)
 	case "logout":
-		if c, e := r.Cookie("sui_sid"); e == nil {
+		if c, e := r.Cookie(sessionName(r)); e == nil {
 			_, e = a.db.Exec("DELETE FROM sessions WHERE hash=?", digest(c.Value))
 			check(e)
 		}
-		a.cookie(w, "", -1)
+		a.cookie(w, r, "", -1)
 		return obj{"ok": true}
 	}
 	if u == nil {
@@ -481,6 +504,12 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) any {
 		return a.chat(r, u.ID, path)
 	}
 	switch {
+	case strings.HasPrefix(path, "personalization/"):
+		return a.personalizationAPI(r, u, path)
+	case strings.HasPrefix(path, "cloud-settings/"):
+		return a.cloudSettingsAPI(r, u, path)
+	case strings.HasPrefix(path, "deployment/"):
+		return a.deploymentAPI(r, u, path)
 	case strings.HasPrefix(path, "files/"):
 		return a.filesAPI(r, u, path)
 	case strings.HasPrefix(path, "memory/"):
@@ -510,12 +539,14 @@ func (a *app) route(w http.ResponseWriter, r *http.Request) any {
 			_, e = tx.Exec("DELETE FROM sessions WHERE owner=?", u.ID)
 			check(e)
 		})
-		a.cookie(w, "", -1)
+		a.cookie(w, r, "", -1)
 		return obj{"ok": true}
 	}
 	return a.profiles(r, u, path)
 }
-func (a *app) handler() http.Handler {
+func (a *app) handler() http.Handler { return a.siteHandler(false) }
+
+func (a *app) siteHandler(console bool) http.Handler {
 	files, e := fs.Sub(web, "web")
 	check(e)
 	static := http.FileServer(http.FS(files))
@@ -525,8 +556,25 @@ func (a *app) handler() http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'")
-		if r.Host != strings.SplitN(a.origin, "://", 2)[1] {
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'")
+		if !console && r.URL.Path == "/healthz" && r.Method == "GET" && loopbackHost(r.Host) {
+			if a.db.PingContext(r.Context()) != nil {
+				http.Error(w, "unavailable", 503)
+				return
+			}
+			_, _ = io.WriteString(w, "ok\n")
+			return
+		}
+		origin := a.networkConfig().Origin
+		if console {
+			if !consoleRequest(r) {
+				http.Error(w, "请在可信局域网内用 NAS 内网 IP 访问 HTTPS 管理入口", 403)
+				return
+			}
+			origin = "https://" + r.Host
+			r = r.WithContext(context.WithValue(r.Context(), consoleKey{}, true))
+		}
+		if r.Host != strings.SplitN(origin, "://", 2)[1] {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				h.Set("Content-Type", "application/json; charset=utf-8")
 				w.WriteHeader(http.StatusForbidden)
@@ -544,6 +592,20 @@ func (a *app) handler() http.Handler {
 			// The OS MIME database is not consistent for this extension.
 			if r.URL.Path == "/manifest.webmanifest" {
 				h.Set("Content-Type", "application/manifest+json")
+				if a.db != nil && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+					var name string
+					if err := a.db.QueryRowContext(r.Context(), "SELECT name FROM site_identity WHERE id=1").Scan(&name); err == nil && name != "" {
+						raw, _ := web.ReadFile("web/manifest.webmanifest")
+						var manifest obj
+						if json.Unmarshal(raw, &manifest) == nil {
+							manifest["name"], manifest["short_name"] = name, name
+							if r.Method == http.MethodGet {
+								_ = json.NewEncoder(w).Encode(manifest)
+							}
+							return
+						}
+					}
+				}
 			}
 			static.ServeHTTP(w, r)
 			return
@@ -560,7 +622,7 @@ func (a *app) handler() http.Handler {
 				_ = json.NewEncoder(w).Encode(obj{"error": p.msg})
 			}
 		}()
-		if r.Method != "POST" || r.Header.Get("Origin") != a.origin || r.Header.Get("X-Assistant") != "settings-v1" || strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
+		if r.Method != "POST" || r.Header.Get("Origin") != origin || r.Header.Get("X-Assistant") != "settings-v1" || strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
 			deny(403, "来源或请求格式不符合要求")
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 32768)
@@ -589,16 +651,21 @@ func main() {
 		log.Fatal(e)
 	}
 	defer a.db.Close()
-	if a.android, e = loadAndroid("/opt/suixing/suixing.apk"); e != nil {
+	if a.android, e = loadAndroid(config("SUI_APK_PATH", "/opt/suixing/suixing.apk")); e != nil {
 		log.Fatal("无法校验 Android 安装包")
 	}
 	if e = a.resumeJobs(); e != nil {
 		log.Fatal("无法恢复任务记录")
 	}
-	log.Printf("随行助手已就绪 %s ，仅监听 %s", a.origin, bind)
+	if addr := os.Getenv("SUI_CONSOLE_ADDR"); addr != "" {
+		if err := a.startConsole(addr); err != nil {
+			log.Fatal(err)
+		}
+	}
+	log.Printf("随行助手业务入口已就绪 %s ，仅监听 %s", a.networkConfig().Origin, bind)
 	if _, e := os.Stat(a.setupFile); e == nil {
 		log.Printf("首次管理员初始化码仅存放于 %s ，初始化后自动清除", a.setupFile)
 	}
-	srv := &http.Server{Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
+	srv := appServer(a.handler())
 	log.Fatal(srv.Serve(listener))
 }

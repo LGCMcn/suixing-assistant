@@ -20,6 +20,11 @@ fi
 
 unset NATFRP_TOKEN NATFRP_TARGET NATFRP_REMOTE NATFRP_SERVICE_WD NATFRP_FRPC_PATH NATFRP_SERVICE_LOCK NATFRP_SERVICE_SOCK
 panel_dir=/var/lib/suixing/sakura
+export SUI_FRP_HOME="$panel_dir" SUI_PROXY_PORT=8080
+admin_vars=(SUI_ADMIN_USER SUI_ADMIN_USER_FILE SUI_ADMIN_PASSWORD SUI_ADMIN_PASSWORD_FILE)
+panel_vars=(SUI_FRP_WEBUI_PASSWORD SUI_FRP_WEBUI_PASSWORD_FILE SUI_FRP_TOKEN SUI_FRP_TOKEN_FILE)
+# Keep each first-run credential in its own child only.
+export -n "${admin_vars[@]}" "${panel_vars[@]}"
 case ${SUI_FRP_ENABLED:-0} in
     0) ;;
     panel)
@@ -30,7 +35,7 @@ case ${SUI_FRP_ENABLED:-0} in
             echo 'Sakura WebUI needs the bundled image and a separate writable /var/lib/suixing/sakura volume.' >&2
             exit 1
         fi
-        sakura-panel init
+        (export "${panel_vars[@]}"; exec sakura-panel init)
         ;;
     1)
         # Accept a single canonical HTTPS origin and exactly one tunnel.
@@ -57,6 +62,7 @@ case ${SUI_FRP_ENABLED:-0} in
         ;;
     *) echo 'SUI_FRP_ENABLED must be panel, 0 or 1.' >&2; exit 1 ;;
 esac
+unset "${panel_vars[@]}"
 
 run_frp() {
     if [[ $SUI_FRP_ENABLED == panel ]]; then
@@ -105,8 +111,9 @@ trap cleanup EXIT
 trap 'exit 0' TERM INT QUIT
 
 nginx -e stderr -t -c /etc/nginx/nginx.conf
-assistant &
+(export "${admin_vars[@]}"; exec assistant) &
 app_pid=$!
+unset "${admin_vars[@]}"
 nginx -e stderr -c /etc/nginx/nginx.conf -g 'daemon off;' &
 proxy_pid=$!
 children=("$app_pid" "$proxy_pid")

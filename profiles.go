@@ -63,7 +63,7 @@ FROM profiles p LEFT JOIN choices c ON c.owner=p.owner AND c.profile=p.id WHERE 
 
 func (a *app) canList(p profile) bool {
 	d := spec(p.Provider)
-	return d.Kind == "model" && (p.Endpoint == d.Endpoint && (p.Protocol == "messages") == (d.Protocol == "messages") || a.allowed[p.Endpoint])
+	return d.Kind == "model" && (p.Endpoint == d.Endpoint && (p.Protocol == "messages") == (d.Protocol == "messages") || a.networkConfig().Allowed[p.Endpoint])
 }
 func (a *app) list(owner int64) []profile {
 	rows, e := a.db.Query(profileSelect+" ORDER BY p.rowid", owner)

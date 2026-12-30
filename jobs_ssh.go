@@ -49,17 +49,26 @@ func jobTransport() string {
 	}
 }
 
-// Validate and snapshot credentials before reserving budget or buying a VM.
-// No key material, paths, usernames or parser errors cross the API boundary.
-func prepareTransport(p *tc.Plan, mode string) (*sshLogin, error) {
-	switch mode {
+// Both sources use the same checks before reserving budget or buying a VM.
+// Only the deployment can specify a file. Never fall back to another key.
+func (s cloudSettings) prepareTransport(p *tc.Plan) (*sshLogin, error) {
+	switch s.Transport {
 	case "tat":
-		p.Transport = mode
+		p.Transport = "tat"
 		return nil, nil
 	case "ssh":
+		if !s.UseServerSSH {
+			raw := []byte(s.SSHPrivateKey)
+			defer clear(raw)
+			return prepareSSHKey(p, s.SSHKeyID, s.SSHUser, raw)
+		}
+		return prepareServerSSH(p)
 	default:
 		return nil, errSSHConfig
 	}
+}
+
+func prepareServerSSH(p *tc.Plan) (*sshLogin, error) {
 	id := os.Getenv("SUI_CVM_SSH_KEY_ID")
 	user := os.Getenv("SUI_CVM_SSH_USER")
 	path := os.Getenv("SUI_CVM_SSH_PRIVATE_KEY_FILE")
@@ -85,11 +94,18 @@ func prepareTransport(p *tc.Plan, mode string) (*sshLogin, error) {
 	if err != nil || len(raw) > maxKeySize {
 		return nil, errSSHConfig
 	}
+	return prepareSSHKey(p, id, user, raw)
+}
+
+func prepareSSHKey(p *tc.Plan, id, user string, raw []byte) (*sshLogin, error) {
+	if !tc.ValidSSHKeyID(id) || !sshUserName.MatchString(user) || len(raw) == 0 {
+		return nil, errSSHConfig
+	}
 	signer, err := ssh.ParsePrivateKey(raw)
 	if err != nil {
 		return nil, errSSHConfig
 	}
-	p.Transport, p.SSHKeyID = mode, id
+	p.Transport, p.SSHKeyID = "ssh", id
 	return &sshLogin{user: user, signer: signer}, nil
 }
 

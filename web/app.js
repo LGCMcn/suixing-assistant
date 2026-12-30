@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const sidebar = $('app').querySelector('aside');
   const menu = [...$('menu').querySelectorAll('[data-page]')];
-  const pages = ['chat', 'tasks', 'library', 'jobs', 'profiles', 'account', 'admin', 'unavailable'];
+  const pages = ['chat', 'tasks', 'library', 'jobs', 'profiles', 'account', 'admin', 'settings', 'unavailable'];
   const session = window.BroadcastChannel && new BroadcastChannel('sui-account');
   let state;
   let screen;
@@ -104,7 +104,7 @@
     if (!response.ok) {
       const message = typeof result?.error === 'string' ? result.error : '请求失败，请稍后再试。';
       if (response.status === 401 && state?.User) {
-        showAuth({ Setup: false, Mode: state.Mode, Android: state.Android }, '登录已过期，请重新登录。');
+        showAuth({ Setup: false, Mode: state.Mode, Android: state.Android, SiteName: state.SiteName }, '登录已过期，请重新登录。');
       }
       throw failure(response.status, message);
     }
@@ -142,7 +142,7 @@
     state = null;
     $('username').value = '';
     $('who').textContent = $('role').textContent = $('avatar').textContent = '';
-    $('admin-nav').hidden = $('tasks-nav').hidden = true;
+    $('settings-nav').hidden = $('admin-nav').hidden = $('tasks-nav').hidden = true;
     $('connection').reset();
     for (const id of ['list', 'options', 'chosen', 'chosen-info', 'remote-model']) $(id).replaceChildren();
   }
@@ -154,7 +154,7 @@
     const login = mode === 'login';
     const invite = mode === 'register' && state.Mode === 'invite';
     const title = setup ? '创建管理员账号' : login ? '登录' : '注册账号';
-    document.title = title + ' · 随行助手';
+    document.title = title + ' · ' + (window.SuiIdentity?.title(state) || '随行助手');
     $('auth-title').textContent = $('submit-auth').textContent = title;
     $('auth-tip').textContent = setup ? '首次使用，请从服务端密钥目录的 initialize.txt 文件中获取初始化码。'
       : login ? '登录后继续对话，管理你的模型与云服务器连接。'
@@ -175,7 +175,7 @@
     box.hidden = !(Number.isSafeInteger(pkg?.Size) && pkg.Size > 0 && /^[a-f0-9]{64}$/.test(pkg.SHA256));
     if (box.hidden) return;
     box.querySelector('a').textContent = `下载 Android 安装包 · ${(pkg.Size / 1048576).toFixed(1)} MB`;
-    box.querySelector('small').textContent = `安装后填写服务地址 ${location.origin}。SHA-256 ${pkg.SHA256}`;
+    box.querySelector('small').textContent = `安装后请填写带受信任证书的公网 HTTPS 地址。SHA-256 ${pkg.SHA256}`;
   }
 
   function showAuth(data, message = '') {
@@ -186,6 +186,7 @@
     setAuthMode(data.Setup ? 'setup' : 'login');
     $('auth-status').textContent = message;
     $('auth-status').hidden = !message;
+    window.SuiIdentity?.paint(data);
   }
 
   function validatePassword(value, confirmation) {
@@ -332,8 +333,9 @@
     $('who').textContent = user.Name;
     $('role').textContent = user.Admin ? '管理员' : '普通账号';
     $('avatar').textContent = [...user.Name][0];
-    $('admin-nav').hidden = !user.Admin;
+    $('settings-nav').hidden = $('admin-nav').hidden = !user.Admin;
     $('tasks-nav').hidden = !ready(window.SuiTasks);
+    window.SuiIdentity?.paint(data);
   }
 
   async function refresh(owner) {
@@ -389,7 +391,29 @@
     const owner = begin(page);
     Object.assign(owner, handoff);
     const title = button.textContent;
-    document.title = title + ' · 随行助手';
+    document.title = title + ' · ' + (window.SuiIdentity?.title(state) || '随行助手');
+    if (page === 'settings') {
+      $('settings').hidden = false;
+      const modules = [[window.SuiDeployment, 'deployment-settings'], [window.SuiCloudSettings, 'cloud-settings']];
+      owner.component = { unmount() {
+        for (const [mod, id] of modules) {
+          try { mod?.unmount(); } finally { $(id).replaceChildren(); }
+        }
+      }};
+      await Promise.all(modules.map(async ([mod, id]) => {
+        try {
+          if (!ready(mod)) throw new Error('设置组件未加载，请刷新页面');
+          await mod.mount($(id), context(owner));
+        } catch (error) {
+          if (screen === owner) $(id).textContent = error.message;
+        }
+      }));
+      return;
+    }
+    if ((page === 'account' || page === 'admin') && ready(window.SuiIdentity)) {
+      owner.component = window.SuiIdentity;
+      owner.component.mount($(page === 'account' ? 'identity-editor' : 'site-editor'), context(owner));
+    }
     if (page === 'account') {
       $('account').hidden = false;
       return;

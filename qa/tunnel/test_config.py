@@ -20,6 +20,7 @@ services:
   app:
     image: example.invalid/suixing:fixture
     ports:
+      - "127.0.0.1:7101:7101/tcp"
       - "127.0.0.1:7102:7102/tcp"
     environment:
       SUI_FRP_ENABLED: panel
@@ -74,7 +75,8 @@ class TunnelTest(unittest.TestCase):
         self.assertEqual(set(app), {"network_mode", "environment", "depends_on", "ports"})
         self.assertEqual(app.pop("ports"), [])
         del base["services"]["app"]["ports"]
-        self.assertEqual(set(app["environment"]), {"PUBLIC_ORIGIN", "SUI_FRP_ENABLED"})
+        self.assertEqual(set(app["environment"]), {"PUBLIC_ORIGIN", "SUI_FRP_ENABLED", "SUI_CONSOLE_ADDR"})
+        self.assertEqual(app["environment"]["SUI_CONSOLE_ADDR"], "")
         self.assertEqual(app["environment"]["SUI_FRP_ENABLED"], "0")
         for service in overlay["services"].values():
             env = service["environment"]

@@ -45,3 +45,15 @@
   #app #menu button { white-space:nowrap; font-size:13px; min-height:44px; padding-inline:0 }
 }
 #chat .sc-review { color:var(--teal); margin-top:8px; font-size:14px }
+
+#deployment-settings .card { margin-top: 20px; }
+#deployment-settings h2 { margin: 0; }
+#deployment-settings details { border-top: 1px solid var(--line); padding-top: 14px; }
+#deployment-settings summary, #panel-link { color: var(--teal); cursor: pointer; font-weight: 550; }
+#deployment-settings .heading { flex-wrap: wrap; }
+#deployment-settings summary { min-height: 44px; }
+#deployment-settings p { font-size: 14px; margin: 12px 0 20px; }
+#panel-cert { overflow-wrap: anywhere; }
+#panel-content details:not([open]) > form { display: none; }
+#panel-link { display: inline-flex; min-height: 44px; align-items: center; }
+#network-result, #panel-result { font-size: 14px; color: var(--teal); }
